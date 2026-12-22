@@ -2,7 +2,7 @@
 
 Bibliothèque .NET destinée à insérer du HTML dans des documents [QuestPDF](https://www.questpdf.com/).
 
-> **État :** paliers A, A1, A2 et A3 implémentés (`p br strong em u ul ol li a span`). Aucun package NuGet n'est publié.
+> **État :** paliers A, A1, A2 et A3 implémentés (`p br strong em u ul ol li a span`) ; profil `LegacyIE` (paliers B1 et B3) implémenté ; B2 (tables) à venir. Aucun package NuGet n'est publié.
 > Spécification approuvée : [`docs/superpowers/specs/`](docs/superpowers/specs/2026-12-22-conception-initiale.md).
 
 ## Objectif
@@ -42,7 +42,7 @@ foreach (var d in model.Diagnostics)
 container.Html(model, new HtmlRenderOptions { DefaultFontSize = 11 });
 ```
 
-## Profil pris en charge (paliers A, A1-A3)
+## Profil pris en charge (paliers A, A1-A3 ; `LegacyIE` : voir plus bas)
 
 Fragment HTML Unicode : `p`, `br`, `strong`, `em`, `u`, `ul`, `ol`, `li`, `a[href]`, `span[style]`. Les espaces sont collapsées comme en HTML, U+00A0 est conservé.
 Toute autre balise est ignorée, son texte est conservé et un diagnostic `Warning` est produit ; les balises de bloc (`div`, `li`, `td`…) séparent les paragraphes.
@@ -51,6 +51,21 @@ Le HTML mal formé est récupéré comme par un navigateur (analyse HTML5).
 - **Listes** (`ul`, `ol`, `li`) : une puce ou un numéro par item (`Row` : puce `AutoItem`, contenu `RelativeItem`), listes imbriquées indentées, `li > p` pris en charge, `ol start` respecté. Une liste placée directement dans une liste est rangée sous l'item précédent ; du texte étranger dans une liste est conservé hors de la liste.
 - **Liens** (`a href`) : schémas `http`, `https`, `mailto` uniquement. Tout autre schéma (`javascript:`, `data:`, `file:`…), toute URL relative, protocole-relative ou contenant espaces, caractères de contrôle ou antislash est refusé : le texte est conservé sans lien et un diagnostic `LinkRejected` est produit. Les liens sont rendus en bleu souligné.
 - **Couleur** (`span style="color:#RRGGBB"`) : seule la déclaration `color` au format `#RRGGBB` est interprétée (pas de cascade, pas de `<style>` ni de classes). Toute autre déclaration ou valeur (`red`, `#f00`, `rgb()`…) est ignorée avec un diagnostic `UnsupportedStyle`, le texte est conservé.
+
+## Profil `LegacyIE` (paliers B1 et B3)
+
+```csharp
+var model = HtmlDocumentModel.Parse(html, new HtmlParseOptions { Profile = HtmlProfile.LegacyIE });
+```
+
+`HtmlProfile.Strict` reste le défaut et garde exactement son comportement. `LegacyIE` ajoute, par une étape interne de normalisation entre l'analyse et le rendu, le HTML hérité d'Internet Explorer :
+
+- **Alias (B1)** : `b i s strike del` (gras, italique, barré), `font face/color/size`, `div` et `center` (blocs sans marge propre, comme IE : deux `div` consécutifs ne sont pas espacés, deux `p` le sont), `h1`-`h6` (gras, tailles relatives à la taille de base), `blockquote` (retrait de 30 pt de chaque côté), `pre` (espaces et sauts de ligne conservés, tabulation = 4 espaces), `hr`, `sub`, `sup`. L'attribut `align` est lu sur `p`, `div` et les titres.
+- **`style=""` (B3)**, sur tous ces éléments : `color`, `background-color` (et `background` réduit à une couleur), `font-size` (`px pt pc in cm mm em %` et mots-clés), `font-weight`, `font-style`, `text-decoration` (`underline`, `line-through`, `none`), `font-family`, `text-align`, et, sur les blocs seulement (`p div center h1-h6 blockquote pre`), `margin`, `padding` et `width` (longueur ou pourcentage ; `width` est la largeur du contenu, remplissages latéraux en plus, comme en CSS). Parseur de déclarations minimal : pas de cascade, pas de `<style>`, pas de classes ; la dernière déclaration valide l'emporte.
+- **Couleurs** : `#rgb`, `#rrggbb`, noms CSS, `rgb()` (entiers ou pourcentages). `hsl()`, `rgba()`, `windowtext` et les autres mots-clés sont **ignorés avec un diagnostic** `UnsupportedStyle` (jamais devinés) ; le texte est conservé.
+- **Polices** : `font face` et `font-family` ne sont utilisés que si la police est enregistrée auprès de QuestPDF (`FontManager`) ; sinon la police par défaut est conservée et un diagnostic est produit (QuestPDF refuse sinon de générer le document). Un bloc `pre` utilise une police à chasse fixe enregistrée (Consolas, Courier New…) si elle existe ; sinon un diagnostic `TextDegradation` (`pre-font`) est produit.
+- **Limites** : valeurs bornées (marges et remplissages 300 pt, largeur 2 000 pt, taille de police 300 pt), retrait horizontal cumulé des boîtes imbriquées plafonné à 300 pt (`TextDegradation`, `box-inset`).
+- Les tables (`table tr td th`) arrivent avec B2 : leur texte est aujourd'hui conservé en paragraphes, avec un diagnostic `UnsupportedElement`.
 
 ## Diagnostics
 
@@ -75,7 +90,7 @@ dotnet build --configuration Release
 dotnet test --configuration Release --no-build
 ```
 
-Les snapshots visuels sont des PNG comparés octet à octet (`tests/.../Snapshots`) ; `UPDATE_SNAPSHOTS=1` les régénère. Les tests de bout en bout utilisent le paquet NuGet `Coldwire.Rtf2Html`.
+Les snapshots visuels sont des PNG comparés octet à octet (`tests/.../Snapshots`) ; `UPDATE_SNAPSHOTS=1` les régénère. Le corpus de HTML de style Internet Explorer (`tests/.../Corpus`) est entièrement inventé. Les tests de bout en bout utilisent le paquet NuGet `Coldwire.Rtf2Html`.
 
 ## Structure
 

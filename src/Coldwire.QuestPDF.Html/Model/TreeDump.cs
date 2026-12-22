@@ -10,7 +10,12 @@ internal static class TreeDump
         switch (block)
         {
             case ParagraphNode paragraph:
-                sb.Append("p(");
+                sb.Append(paragraph.Preserve ? "pre" : "p");
+                var flags = new List<string>();
+                if (paragraph.Align != null) flags.Add("align=" + paragraph.Align.Value.ToString().ToLowerInvariant());
+                if (paragraph.Tight) flags.Add("tight");
+                if (flags.Count > 0) sb.Append('[').Append(string.Join(",", flags)).Append(']');
+                sb.Append('(');
                 WriteList(sb, paragraph.Children);
                 sb.Append(')');
                 break;
@@ -28,7 +33,36 @@ internal static class TreeDump
 
                 sb.Append(')');
                 break;
+            case BoxNode box:
+                sb.Append("box[").Append(BoxTokens(box.Format)).Append("](");
+                WriteBlocks(sb, box.Blocks);
+                sb.Append(')');
+                break;
+            case RuleNode:
+                sb.Append("hr");
+                break;
         }
+    }
+
+    private static string BoxTokens(BoxFormat f)
+    {
+        var tokens = new List<string>();
+        if (f.Background != null) tokens.Add("bg=" + f.Background);
+        Add(tokens, "mt", f.MarginTop);
+        Add(tokens, "mr", f.MarginRight);
+        Add(tokens, "mb", f.MarginBottom);
+        Add(tokens, "ml", f.MarginLeft);
+        Add(tokens, "pt", f.PaddingTop);
+        Add(tokens, "pr", f.PaddingRight);
+        Add(tokens, "pb", f.PaddingBottom);
+        Add(tokens, "pl", f.PaddingLeft);
+        Add(tokens, "w", f.Width);
+        return string.Join(" ", tokens);
+    }
+
+    private static void Add(List<string> tokens, string key, Length? length)
+    {
+        if (length != null) tokens.Add(key + "=" + length.Value);
     }
 
     private static void WriteBlocks(StringBuilder sb, List<BlockNode> blocks)
@@ -38,6 +72,35 @@ internal static class TreeDump
             if (i > 0) sb.Append(' ');
             Write(sb, blocks[i]);
         }
+    }
+
+    private static string FormatName(TextFormat f)
+    {
+        // Les formats à une seule propriété prennent le nom de la balise canonique.
+        if (f.Bold == true && f.Italic == null && f.Underline == null && f.Strike == null && f.Color == null && f.Background == null && f.Size == null && f.Family == null && f.Script == null) return "strong";
+        if (f.Italic == true && f.Bold == null && f.Underline == null && f.Strike == null && f.Color == null && f.Background == null && f.Size == null && f.Family == null && f.Script == null) return "em";
+        if (f.Underline == true && f.Bold == null && f.Italic == null && f.Strike == null && f.Color == null && f.Background == null && f.Size == null && f.Family == null && f.Script == null) return "u";
+        if (f.Strike == true && f.Bold == null && f.Italic == null && f.Underline == null && f.Color == null && f.Background == null && f.Size == null && f.Family == null && f.Script == null) return "s";
+        if (f.Script == TextScript.Subscript && f.Bold == null && f.Italic == null && f.Underline == null && f.Strike == null && f.Color == null && f.Background == null && f.Size == null && f.Family == null) return "sub";
+        if (f.Script == TextScript.Superscript && f.Bold == null && f.Italic == null && f.Underline == null && f.Strike == null && f.Color == null && f.Background == null && f.Size == null && f.Family == null) return "sup";
+        if (f.Color != null && f.Bold == null && f.Italic == null && f.Underline == null && f.Strike == null && f.Background == null && f.Size == null && f.Family == null && f.Script == null) return "color[" + f.Color + "]";
+
+        var tokens = new List<string>();
+        Flag(tokens, "b", f.Bold);
+        Flag(tokens, "i", f.Italic);
+        Flag(tokens, "u", f.Underline);
+        Flag(tokens, "s", f.Strike);
+        if (f.Color != null) tokens.Add("color=" + f.Color);
+        if (f.Background != null) tokens.Add("bg=" + f.Background);
+        if (f.Size != null) tokens.Add("size=" + f.Size.Value);
+        if (f.Family != null) tokens.Add("family=" + f.Family);
+        if (f.Script != null) tokens.Add(f.Script == TextScript.Subscript ? "sub" : f.Script == TextScript.Superscript ? "sup" : "normal");
+        return "fmt[" + string.Join(" ", tokens) + "]";
+    }
+
+    private static void Flag(List<string> tokens, string name, bool? value)
+    {
+        if (value != null) tokens.Add((value.Value ? string.Empty : "!") + name);
     }
 
     private static void WriteList(StringBuilder sb, List<InlineNode> nodes)
@@ -61,6 +124,7 @@ internal static class TreeDump
                         StyleNode => "u",
                         ColorNode c => "color[" + c.Hex + "]",
                         LinkNode l => "a[" + l.Url + "]",
+                        FormatNode f => FormatName(f.Format),
                         _ => "?",
                     }).Append('(');
                     WriteList(sb, w.Children);
