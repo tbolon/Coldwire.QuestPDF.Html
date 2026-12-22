@@ -183,3 +183,21 @@ public class LegacyAliasTests
             "p(strong(\"gras \" em(\"it\")) em(\" encore\") \" normal\") p(\"autre\")",
             Legacy.Tree("<p><b>gras <i>it</b> encore</i> normal</p><p>autre</p>"));
 }
+
+public class LegacyTightBoxTests
+{
+    [Theory]
+    [InlineData("<div style=\"background-color:#eee\">a</div><div style=\"background-color:#ddd\">b</div>")]
+    [InlineData("<div style=\"padding:4pt\">a</div><center style=\"padding-top:3pt\">b</center>")]
+    [InlineData("<div style=\"margin-bottom:5pt\">a</div><div style=\"margin-top:5pt\">b</div>")]
+    public void Adjacent_div_boxes_stay_tight_whatever_their_vertical_space(string html)
+    {
+        var model = Legacy.Parse(html);
+        Assert.Equal(2, model.Blocks.Count);
+        Assert.All(model.Blocks, b => Assert.True(b.Tight));
+    }
+
+    [Fact]
+    public void A_box_around_a_paragraph_is_not_tight() =>
+        Assert.False(Legacy.Parse("<p style=\"background-color:#eee\">a</p>").Blocks[0].Tight);
+}

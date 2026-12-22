@@ -52,6 +52,21 @@ Le HTML mal formé est récupéré comme par un navigateur (analyse HTML5).
 - **Liens** (`a href`) : schémas `http`, `https`, `mailto` uniquement. Tout autre schéma (`javascript:`, `data:`, `file:`…), toute URL relative, protocole-relative ou contenant espaces, caractères de contrôle ou antislash est refusé : le texte est conservé sans lien et un diagnostic `LinkRejected` est produit. Les liens sont rendus en bleu souligné.
 - **Couleur** (`span style="color:#RRGGBB"`) : seule la déclaration `color` au format `#RRGGBB` est interprétée (pas de cascade, pas de `<style>` ni de classes). Toute autre déclaration ou valeur (`red`, `#f00`, `rgb()`…) est ignorée avec un diagnostic `UnsupportedStyle`, le texte est conservé.
 
+## Profil `LegacyIE` (paliers B1 et B3)
+
+```csharp
+var model = HtmlDocumentModel.Parse(html, new HtmlParseOptions { Profile = HtmlProfile.LegacyIE });
+```
+
+`HtmlProfile.Strict` reste le défaut et garde exactement son comportement. `LegacyIE` ajoute, par une étape interne de normalisation entre l'analyse et le rendu, le HTML hérité d'Internet Explorer :
+
+- **Alias (B1)** : `b i s strike del` (gras, italique, barré), `font face/color/size`, `div` et `center` (blocs sans marge propre, comme IE : deux `div` consécutifs ne sont pas espacés, deux `p` le sont), `h1`-`h6` (gras, tailles relatives à la taille de base), `blockquote` (retrait de 30 pt de chaque côté), `pre` (espaces et sauts de ligne conservés, tabulation = 4 espaces), `hr`, `sub`, `sup`. L'attribut `align` est lu sur `p`, `div` et les titres.
+- **`style=""` (B3)**, sur tous ces éléments : `color`, `background-color` (et `background` réduit à une couleur), `font-size` (`px pt pc in cm mm em %` et mots-clés), `font-weight`, `font-style`, `text-decoration` (`underline`, `line-through`, `none`), `font-family`, `text-align`, et, sur les blocs seulement (`p div center h1-h6 blockquote pre`), `margin`, `padding` et `width` (longueur ou pourcentage ; `width` est la largeur du contenu, remplissages latéraux en plus, comme en CSS). Parseur de déclarations minimal : pas de cascade, pas de `<style>`, pas de classes ; la dernière déclaration valide l'emporte.
+- **Couleurs** : `#rgb`, `#rrggbb`, noms CSS, `rgb()` (entiers ou pourcentages). `hsl()`, `rgba()`, `windowtext` et les autres mots-clés sont **ignorés avec un diagnostic** `UnsupportedStyle` (jamais devinés) ; le texte est conservé.
+- **Polices** : `font face` et `font-family` ne sont utilisés que si la police est enregistrée auprès de QuestPDF (`FontManager`) ; sinon la police par défaut est conservée et un diagnostic est produit (QuestPDF refuse sinon de générer le document). Un bloc `pre` utilise une police à chasse fixe enregistrée (Consolas, Courier New…) si elle existe ; sinon un diagnostic `TextDegradation` (`pre-font`) est produit.
+- **Limites** : valeurs bornées (marges et remplissages 300 pt, largeur 2 000 pt, taille de police 300 pt), retrait horizontal cumulé des boîtes imbriquées plafonné à 300 pt (`TextDegradation`, `box-inset`).
+- Les tables (`table tr td th`) arrivent avec B2 : leur texte est aujourd'hui conservé en paragraphes, avec un diagnostic `UnsupportedElement`.
+
 ## Diagnostics
 
 `HtmlDocumentModel.Diagnostics` : sévérité (`Info`, `Warning`, `Error`), code stable, construction, message, action et nombre d'occurrences (les diagnostics identiques sont regroupés). Par défaut, `Info` est masqué (`HtmlParseOptions.MinimumDiagnosticSeverity`).

@@ -318,7 +318,7 @@ internal sealed class HtmlConverter
             {
                 box = new BoxNode(style.Box)
                 {
-                    Tight = spec.Tight && !HasVerticalSpace(style.Box),
+                    Tight = spec.Tight, // la marge ou le remplissage de la boîte fournit la séparation voulue
                 };
                 _target = box.Blocks;
             }
@@ -334,9 +334,6 @@ internal sealed class HtmlConverter
         _tight = savedTight;
         _preserve = savedPreserve;
     }
-
-    private static bool HasVerticalSpace(BoxFormat box) =>
-        box.MarginTop != null || box.MarginBottom != null || box.PaddingTop != null || box.PaddingBottom != null || box.Background != null;
 
     /// <summary>
     /// Plafonne le retrait horizontal cumulé des boîtes imbriquées : au-delà, marges et remplissages latéraux
