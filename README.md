@@ -2,7 +2,7 @@
 
 Bibliothèque .NET destinée à insérer du HTML dans des documents [QuestPDF](https://www.questpdf.com/).
 
-> **État :** palier A implémenté (profil `p`, `br`, `strong`, `em`, `u`). Aucun package NuGet n'est publié.
+> **État :** paliers A, A1, A2 et A3 implémentés (`p br strong em u ul ol li a span`). Aucun package NuGet n'est publié.
 > Spécification approuvée : [`docs/superpowers/specs/`](docs/superpowers/specs/2026-12-22-conception-initiale.md).
 
 ## Objectif
@@ -42,11 +42,15 @@ foreach (var d in model.Diagnostics)
 container.Html(model, new HtmlRenderOptions { DefaultFontSize = 11 });
 ```
 
-## Profil pris en charge (palier A)
+## Profil pris en charge (paliers A, A1-A3)
 
-Fragment HTML Unicode : `p`, `br`, `strong`, `em`, `u`. Les espaces sont collapsées comme en HTML, U+00A0 est conservé.
+Fragment HTML Unicode : `p`, `br`, `strong`, `em`, `u`, `ul`, `ol`, `li`, `a[href]`, `span[style]`. Les espaces sont collapsées comme en HTML, U+00A0 est conservé.
 Toute autre balise est ignorée, son texte est conservé et un diagnostic `Warning` est produit ; les balises de bloc (`div`, `li`, `td`…) séparent les paragraphes.
 Le HTML mal formé est récupéré comme par un navigateur (analyse HTML5).
+
+- **Listes** (`ul`, `ol`, `li`) : une puce ou un numéro par item (`Row` : puce `AutoItem`, contenu `RelativeItem`), listes imbriquées indentées, `li > p` pris en charge, `ol start` respecté. Une liste placée directement dans une liste est rangée sous l'item précédent ; du texte étranger dans une liste est conservé hors de la liste.
+- **Liens** (`a href`) : schémas `http`, `https`, `mailto` uniquement. Tout autre schéma (`javascript:`, `data:`, `file:`…), toute URL relative, protocole-relative ou contenant espaces, caractères de contrôle ou antislash est refusé : le texte est conservé sans lien et un diagnostic `LinkRejected` est produit. Les liens sont rendus en bleu souligné.
+- **Couleur** (`span style="color:#RRGGBB"`) : seule la déclaration `color` au format `#RRGGBB` est interprétée (pas de cascade, pas de `<style>` ni de classes). Toute autre déclaration ou valeur (`red`, `#f00`, `rgb()`…) est ignorée avec un diagnostic `UnsupportedStyle`, le texte est conservé.
 
 ## Diagnostics
 
@@ -54,7 +58,7 @@ Le HTML mal formé est récupéré comme par un navigateur (analyse HTML5).
 
 ## Sécurité et limites
 
-Le HTML est traité comme non fiable : aucun accès réseau ni fichier, aucune image chargée, aucun lien rendu (palier A). `HtmlParseOptions` borne la taille d'entrée (`MaxInputLength`, 5 000 000), la profondeur (`MaxDepth`, 64), le nombre de nœuds et le nombre de diagnostics ; un dépassement tronque localement et produit un diagnostic `Error`.
+Le HTML est traité comme non fiable : aucun accès réseau ni fichier, aucune image chargée, seuls les liens `http`, `https` et `mailto` sont rendus. `HtmlParseOptions` borne la taille d'entrée (`MaxInputLength`, 5 000 000), la profondeur (`MaxDepth`, 64), le nombre de nœuds et le nombre de diagnostics ; un dépassement tronque localement et produit un diagnostic `Error`.
 
 ## Licence QuestPDF
 

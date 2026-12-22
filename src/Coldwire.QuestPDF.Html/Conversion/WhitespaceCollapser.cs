@@ -56,7 +56,7 @@ internal static class WhitespaceCollapser
                     state.PrevSpace = false;
                     state.LastText = null;
                     break;
-                case StyleNode style:
+                case WrapperNode style:
                     Collapse(style.Children, state);
                     break;
             }
@@ -109,7 +109,7 @@ internal static class WhitespaceCollapser
         for (int read = 0; read < nodes.Count; read++)
         {
             var node = nodes[read];
-            if (node is StyleNode s)
+            if (node is WrapperNode s)
             {
                 Prune(s.Children);
                 if (s.Children.Count == 0) continue;
@@ -145,7 +145,7 @@ internal static class WhitespaceCollapser
     {
         foreach (var node in nodes)
         {
-            if (node is TextNode || (node is StyleNode s && HasText(s.Children))) return true;
+            if (node is TextNode || (node is WrapperNode s && HasText(s.Children))) return true;
         }
 
         return false;
@@ -155,7 +155,7 @@ internal static class WhitespaceCollapser
     {
         foreach (var node in nodes)
         {
-            if (node is BreakNode || (node is StyleNode s && HasBreak(s.Children))) return true;
+            if (node is BreakNode || (node is WrapperNode s && HasBreak(s.Children))) return true;
         }
 
         return false;
@@ -169,7 +169,7 @@ internal static class WhitespaceCollapser
             case BreakNode:
                 nodes.RemoveAt(nodes.Count - 1);
                 return true;
-            case StyleNode s:
+            case WrapperNode s:
                 bool removed = RemoveTrailingBreak(s.Children);
                 if (s.Children.Count == 0) nodes.RemoveAt(nodes.Count - 1);
                 return removed;

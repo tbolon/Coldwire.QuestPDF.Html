@@ -5,7 +5,7 @@ namespace Coldwire.QuestPDF.Html;
 /// </summary>
 public enum HtmlProfile
 {
-    /// <summary>Profil A : <c>p</c>, <c>br</c>, <c>strong</c>, <c>em</c>, <c>u</c>. Le reste est ignoré, texte conservé.</summary>
+    /// <summary>Profil A et paliers A1-A3 : <c>p</c>, <c>br</c>, <c>strong</c>, <c>em</c>, <c>u</c>, <c>ul</c>, <c>ol</c>, <c>li</c>, <c>a[href]</c> (http, https, mailto), <c>span[style=color:#RRGGBB]</c>. Le reste est ignoré, texte conservé.</summary>
     Strict,
 }
 

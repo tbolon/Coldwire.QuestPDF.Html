@@ -34,6 +34,12 @@ public enum HtmlDiagnosticCode
 
     /// <summary>Une limite configurée a été dépassée.</summary>
     LimitExceeded,
+
+    /// <summary>Lien refusé (schéma non autorisé, URL relative ou invalide) ; le texte est conservé sans lien.</summary>
+    LinkRejected,
+
+    /// <summary>Déclaration de style ignorée (propriété ou valeur non prise en charge) ; le texte est conservé.</summary>
+    UnsupportedStyle,
 }
 
 /// <summary>

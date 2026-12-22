@@ -12,12 +12,12 @@ public class DiagnosticsAndLimitsTests
     [Fact]
     public void Unsupported_elements_are_grouped_with_a_count()
     {
-        var model = HtmlDocumentModel.Parse("<p><span>a</span> <span>b</span> <span>c</span><font>d</font></p>");
-        var span = Assert.Single(model.Diagnostics, d => d.Construction == "span");
+        var model = HtmlDocumentModel.Parse("<p><font>a</font> <font>b</font> <font>c</font><center>d</center></p>");
+        var span = Assert.Single(model.Diagnostics, d => d.Construction == "font");
         Assert.Equal(HtmlDiagnosticCode.UnsupportedElement, span.Code);
         Assert.Equal(HtmlDiagnosticSeverity.Warning, span.Severity);
         Assert.Equal(3, span.Count);
-        Assert.Equal(new[] { "span", "font" }, model.Diagnostics.Select(d => d.Construction));
+        Assert.Equal(new[] { "font", "center" }, model.Diagnostics.Select(d => d.Construction));
     }
 
     [Fact]
