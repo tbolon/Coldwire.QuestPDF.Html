@@ -123,9 +123,8 @@ public class TreeTests
     public void Unsupported_tags_keep_their_text_and_blocks_stay_separate()
     {
         Assert.Equal("p(\"a\") p(\"b\")", Tree("<div>a</div><div>b</div>"));
-        Assert.Equal("p(\"un \" strong(\"deux\"))", Tree("<p><span style=\"color:red\">un</span> <strong>deux</strong></p>"));
+        Assert.Equal("p(\"un \" strong(\"deux\"))", Tree("<p><font color=\"red\">un</font> <strong>deux</strong></p>"));
         Assert.Equal("p(\"x\") p(\"y\")", Tree("<table><tr><td>x</td><td>y</td></tr></table>"));
-        Assert.Equal("p(\"a\") p(\"b\")", Tree("<ul><li>a<li>b</ul>"));
     }
 
     [Fact]

@@ -37,5 +37,5 @@ Tests run with Microsoft.Testing.Platform.
 ## Current status
 
 The specification `docs/superpowers/specs/2026-12-22-conception-initiale.md` is approved.
-Tier A (`p br strong em u`) is implemented; later tiers (A1-A3, B1-B3, C) need their own go-ahead.
+Tiers A (`p br strong em u`) and A1-A3 (`ul ol li`, `a[href]` limited to http/https/mailto, `span style="color:#RRGGBB"`) are implemented; later tiers (B1-B3, C) need their own go-ahead.
 Visual snapshots are PNG files compared byte for byte; regenerate with `UPDATE_SNAPSHOTS=1` and review the images.

@@ -10,13 +10,13 @@ namespace Coldwire.QuestPDF.Html;
 /// <remarks>L'instance est immuable après <see cref="Parse"/> et peut être lue depuis plusieurs threads.</remarks>
 public sealed class HtmlDocumentModel
 {
-    internal HtmlDocumentModel(IReadOnlyList<ParagraphNode> blocks, IReadOnlyList<HtmlDiagnostic> diagnostics)
+    internal HtmlDocumentModel(IReadOnlyList<BlockNode> blocks, IReadOnlyList<HtmlDiagnostic> diagnostics)
     {
         Blocks = blocks;
         Diagnostics = diagnostics;
     }
 
-    internal IReadOnlyList<ParagraphNode> Blocks { get; }
+    internal IReadOnlyList<BlockNode> Blocks { get; }
 
     /// <summary>Diagnostics regroupés, dans l'ordre de première occurrence.</summary>
     public IReadOnlyList<HtmlDiagnostic> Diagnostics { get; }

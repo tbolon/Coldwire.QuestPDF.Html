@@ -15,7 +15,7 @@ public static class HtmlContainerExtensions
 {
     /// <summary>Analyse puis rend un fragment HTML dans le conteneur.</summary>
     /// <param name="container">Conteneur QuestPDF.</param>
-    /// <param name="html">Fragment HTML (profil A : <c>p br strong em u</c>).</param>
+    /// <param name="html">Fragment HTML (profil A et A1-A3 : <c>p br strong em u ul ol li a span</c>).</param>
     /// <param name="options">Options de rendu ; null utilise les valeurs par défaut.</param>
     /// <exception cref="ArgumentNullException"><paramref name="container"/> ou <paramref name="html"/> est null.</exception>
     public static void Html(this IContainer container, string html, HtmlRenderOptions? options = null)

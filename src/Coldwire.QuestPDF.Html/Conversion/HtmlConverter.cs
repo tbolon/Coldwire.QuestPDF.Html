@@ -25,9 +25,12 @@ internal sealed class HtmlConverter
 
     private readonly HtmlParseOptions _options;
     private readonly DiagnosticCollector _diagnostics;
-    private readonly List<ParagraphNode> _blocks = new();
-    private readonly List<InlineStyle> _active = new();
-    private readonly List<StyleNode> _open = new();
+    private readonly List<BlockNode> _blocks = new();
+    private readonly List<Func<WrapperNode>> _active = new();
+    private readonly List<WrapperNode> _open = new();
+    private List<BlockNode> _target;
+    private ListBuilder? _listBuilder;
+    private int _listLevel;
     private ParagraphNode? _current;
     private int _nodeCount;
     private bool _stopped;
@@ -36,6 +39,7 @@ internal sealed class HtmlConverter
     {
         _options = options;
         _diagnostics = new DiagnosticCollector(options);
+        _target = _blocks;
     }
 
     public static HtmlDocumentModel Convert(string html, HtmlParseOptions options)
@@ -88,11 +92,11 @@ internal sealed class HtmlConverter
         }
 
         string name = element.LocalName;
-        if (element.Attributes.Length > 0 && IsSupported(name))
+        if (element.Attributes.Length > 0 && IsSupported(name) && HasUnsupportedAttribute(element, name))
         {
             _diagnostics.Add(
                 HtmlDiagnosticSeverity.Info, HtmlDiagnosticCode.UnsupportedAttribute, name,
-                $"Attributes on '{name}' are not supported by the Strict profile.", "Attributes are ignored.");
+                $"Some attributes on '{name}' are not supported by the Strict profile.", "Attributes are ignored.");
         }
 
         switch (name)
@@ -106,13 +110,30 @@ internal sealed class HtmlConverter
                 AddLeaf(new BreakNode());
                 break;
             case "strong":
-                WalkStyled(element, InlineStyle.Bold, depth);
+                WalkWrapped(element, () => new StyleNode(InlineStyle.Bold), depth);
                 break;
             case "em":
-                WalkStyled(element, InlineStyle.Italic, depth);
+                WalkWrapped(element, () => new StyleNode(InlineStyle.Italic), depth);
                 break;
             case "u":
-                WalkStyled(element, InlineStyle.Underline, depth);
+                WalkWrapped(element, () => new StyleNode(InlineStyle.Underline), depth);
+                break;
+            case "ul":
+            case "ol":
+                WalkList(element, name == "ol", depth);
+                break;
+            case "li" when _listBuilder != null:
+                WalkItem(element, depth);
+                break;
+            case "a":
+                string? url = ValidateLink(element.GetAttribute("href"));
+                if (url == null) WalkChildren(element, depth);
+                else WalkWrapped(element, () => new LinkNode(url), depth);
+                break;
+            case "span":
+                string? color = ParseSpanColor(element.GetAttribute("style"));
+                if (color == null) WalkChildren(element, depth);
+                else WalkWrapped(element, () => new ColorNode(color), depth);
                 break;
             case "img":
                 _diagnostics.Add(
@@ -183,19 +204,275 @@ internal sealed class HtmlConverter
         return sb.ToString();
     }
 
-    private static bool IsSupported(string name) => name is "p" or "br" or "strong" or "em" or "u";
+    private static bool IsSupported(string name) =>
+        name is "p" or "br" or "strong" or "em" or "u" or "ul" or "ol" or "li" or "a" or "span";
+
+    private static bool HasUnsupportedAttribute(IElement element, string name)
+    {
+        string? allowed = name switch
+        {
+            "a" => "href",
+            "span" => "style",
+            "ol" => "start",
+            _ => null,
+        };
+
+        foreach (var attribute in element.Attributes)
+        {
+            if (allowed == null || !string.Equals(attribute.Name, allowed, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+
+        return false;
+    }
 
     private void WalkChildren(IElement element, int depth)
     {
         foreach (var child in element.ChildNodes) Walk(child, depth + 1);
     }
 
-    private void WalkStyled(IElement element, InlineStyle style, int depth)
+    private void WalkWrapped(IElement element, Func<WrapperNode> create, int depth)
     {
-        _active.Add(style);
+        _active.Add(create);
         WalkChildren(element, depth);
         _active.RemoveAt(_active.Count - 1);
         if (_open.Count > _active.Count) _open.RemoveRange(_active.Count, _open.Count - _active.Count);
+    }
+
+    /// <summary>Suit les items d'une liste : crée le <see cref="ListNode"/> au premier item et numérote.</summary>
+    private sealed class ListBuilder
+    {
+        private readonly bool _ordered;
+        private readonly int _level;
+        private readonly List<BlockNode> _container;
+        private ListNode? _current;
+
+        public ListBuilder(bool ordered, long start, int level, List<BlockNode> container)
+        {
+            _ordered = ordered;
+            Next = start;
+            _level = level;
+            _container = container;
+        }
+
+        /// <summary>Numéro du prochain item (long : aucun dépassement possible).</summary>
+        public long Next { get; private set; }
+
+        /// <summary>Dernier item de la liste en cours, cible des listes imbriquées sans <c>li</c>.</summary>
+        public ListItemNode? Last { get; private set; }
+
+        public void Add(ListItemNode item)
+        {
+            if (_current == null)
+            {
+                _current = new ListNode(_ordered, Next, _level);
+                _container.Add(_current);
+            }
+
+            _current.Items.Add(item);
+            Last = item;
+            Next++;
+        }
+
+        /// <summary>Du contenu étranger interrompt la liste ; la suivante continue la numérotation.</summary>
+        public void Split()
+        {
+            _current = null;
+            Last = null;
+        }
+    }
+
+    private static bool IsHtmlBlank(string text)
+    {
+        foreach (char c in text)
+        {
+            if (c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\f') return false;
+        }
+
+        return true;
+    }
+
+    private void WalkList(IElement element, bool ordered, int depth)
+    {
+        Flush();
+        long start = 1;
+        string? startAttribute = element.GetAttribute("start");
+        if (ordered && startAttribute != null)
+        {
+            if (int.TryParse(startAttribute, System.Globalization.NumberStyles.AllowLeadingWhite | System.Globalization.NumberStyles.AllowTrailingWhite | System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int parsed))
+            {
+                start = parsed;
+            }
+            else
+            {
+                _diagnostics.Add(
+                    HtmlDiagnosticSeverity.Warning, HtmlDiagnosticCode.UnsupportedAttribute, "ol[start]",
+                    "The 'start' value is not a supported integer.", "The numbering starts at 1.");
+            }
+        }
+
+        int level = _listLevel + 1;
+        if (level == ListNode.MaxIndentedLevel + 1)
+        {
+            _diagnostics.Add(
+                HtmlDiagnosticSeverity.Warning, HtmlDiagnosticCode.TextDegradation, "list-indent",
+                $"Lists nested deeper than {ListNode.MaxIndentedLevel} levels are not indented further.",
+                "Deeper items are rendered without marker or extra indentation; their text is kept.");
+        }
+
+        var builder = new ListBuilder(ordered, start, level, _target);
+        var savedBuilder = _listBuilder;
+        _listLevel = level;
+        foreach (var child in element.ChildNodes)
+        {
+            if (_stopped) break;
+            if (child is not IElement && child is not IText) continue; // commentaires : sans effet sur la liste
+
+            if (child is IElement { LocalName: "li" })
+            {
+                if (_current != null)
+                {
+                    // Contenu étranger en attente : il précède cet item et coupe la liste.
+                    Flush();
+                    builder.Split();
+                }
+
+                _listBuilder = builder;
+                Walk(child, depth + 1);
+                _listBuilder = null;
+                Flush(); // texte d'un li au-delà de MaxDepth : jamais fusionné avec l'item suivant
+            }
+            else if (child is IElement { LocalName: "ul" or "ol" } && builder.Last != null && _current == null)
+            {
+                // Liste directement dans une liste (HTML hérité) : rendue indentée, sous l'item précédent.
+                var outer = _target;
+                _target = builder.Last.Blocks;
+                Walk(child, depth + 1);
+                Flush();
+                _target = outer;
+            }
+            else
+            {
+                // Les blancs HTML isolés entre deux items sont sans effet ; tout autre texte est conservé.
+                if (child is IText text && _current == null && IsHtmlBlank(text.Data)) continue;
+
+                // Contenu étranger : conservé hors de la liste, les inlines contigus dans un seul paragraphe.
+                builder.Split();
+                Walk(child, depth + 1);
+            }
+        }
+
+        Flush();
+        _listLevel = level - 1;
+        _listBuilder = savedBuilder;
+    }
+
+    private void WalkItem(IElement element, int depth)
+    {
+        var builder = _listBuilder!;
+        _listBuilder = null; // un li imbriqué sans liste n'appartient pas à celle-ci
+        Flush();
+        if (!Count()) return;
+
+        var item = new ListItemNode();
+        builder.Add(item);
+        var outer = _target;
+        _target = item.Blocks;
+        WalkChildren(element, depth);
+        Flush();
+        _target = outer;
+    }
+
+    /// <summary>Retourne l'URL si le schéma est autorisé (http, https, mailto), sinon null avec un diagnostic.</summary>
+    private string? ValidateLink(string? href)
+    {
+        if (href == null) return Reject("(missing)", "The anchor has no href.");
+
+        string url = href.Trim(' ', '\t', '\n', '\r', '\f');
+        if (url.Length == 0) return Reject("(empty)", "The href is empty.");
+
+        foreach (char c in url)
+        {
+            if (char.IsWhiteSpace(c) || char.IsControl(c) || c == '\\' || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format)
+            {
+                return Reject("(invalid)", "The href contains whitespace, control characters or backslashes.");
+            }
+        }
+
+        int colon = url.IndexOf(':');
+        bool hasScheme = colon > 0 && IsAsciiLetter(url[0]);
+        for (int i = 1; hasScheme && i < colon; i++)
+        {
+            char c = url[i];
+            hasScheme = IsAsciiLetter(c) || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.';
+        }
+
+        if (!hasScheme) return Reject("(relative)", "The href is relative or has no scheme.");
+
+        string scheme = url.Substring(0, colon).ToLowerInvariant();
+        if (scheme != "http" && scheme != "https" && scheme != "mailto") return Reject(scheme, $"The scheme '{scheme}' is not allowed.");
+
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || !string.Equals(uri.Scheme, scheme, StringComparison.Ordinal)
+            || (scheme != "mailto" && string.IsNullOrEmpty(uri.Host)))
+        {
+            return Reject("(invalid)", "The href is not a valid absolute URL.");
+        }
+
+        return url;
+    }
+
+    private string? Reject(string construction, string message)
+    {
+        _diagnostics.Add(
+            HtmlDiagnosticSeverity.Warning, HtmlDiagnosticCode.LinkRejected, construction,
+            message, "The link is dropped and its text is kept.");
+        return null;
+    }
+
+    private static bool IsAsciiLetter(char c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+
+    /// <summary>Lit <c>color:#RRGGBB</c> dans un attribut style ; toute autre déclaration est signalée et ignorée.</summary>
+    private string? ParseSpanColor(string? style)
+    {
+        if (string.IsNullOrWhiteSpace(style)) return null;
+
+        string? color = null;
+        foreach (string declaration in style!.Split(';'))
+        {
+            if (declaration.Trim().Length == 0) continue;
+
+            int colon = declaration.IndexOf(':');
+            string property = (colon < 0 ? declaration : declaration.Substring(0, colon)).Trim().ToLowerInvariant();
+            string value = colon < 0 ? string.Empty : declaration.Substring(colon + 1).Trim();
+            if (property.Length > 40) property = property.Substring(0, 40);
+
+            if (property == "color" && IsHexColor(value))
+            {
+                color = value.ToUpperInvariant();
+                continue;
+            }
+
+            _diagnostics.Add(
+                HtmlDiagnosticSeverity.Warning, HtmlDiagnosticCode.UnsupportedStyle, property,
+                property == "color"
+                    ? "Only '#RRGGBB' colors are supported by the Strict profile."
+                    : $"The CSS property '{property}' is not supported by the Strict profile.",
+                "The declaration is ignored and the text is kept.");
+        }
+
+        return color;
+    }
+
+    private static bool IsHexColor(string value)
+    {
+        if (value.Length != 7 || value[0] != '#') return false;
+        for (int i = 1; i < 7; i++)
+        {
+            char c = value[i];
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
+        }
+
+        return true;
     }
 
     /// <summary>Ajoute une feuille dans le paragraphe courant (créé si besoin) avec les styles actifs recréés.</summary>
@@ -208,9 +485,9 @@ internal sealed class HtmlConverter
         while (_open.Count < _active.Count)
         {
             if (!Count()) return;
-            var style = new StyleNode(_active[_open.Count]);
-            (_open.Count == 0 ? _current.Children : _open[_open.Count - 1].Children).Add(style);
-            _open.Add(style);
+            var wrapper = _active[_open.Count]();
+            (_open.Count == 0 ? _current.Children : _open[_open.Count - 1].Children).Add(wrapper);
+            _open.Add(wrapper);
         }
 
         (_open.Count == 0 ? _current.Children : _open[_open.Count - 1].Children).Add(leaf);
@@ -234,6 +511,6 @@ internal sealed class HtmlConverter
         _open.Clear();
         var paragraph = _current;
         _current = null;
-        if (paragraph != null && WhitespaceCollapser.Normalize(paragraph)) _blocks.Add(paragraph);
+        if (paragraph != null && WhitespaceCollapser.Normalize(paragraph)) _target.Add(paragraph);
     }
 }
