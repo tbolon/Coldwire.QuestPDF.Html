@@ -1,6 +1,6 @@
 # Spécification : Coldwire.QuestPDF.Html — conception initiale
 
-- **Statut : Proposé** (non approuvé ; aucune implémentation avant approbation).
+- **Statut : Approuvé** (2026-12-22, choix du §14 retenus tels que proposés). Seul le palier A est implémenté à ce stade.
 - **Date :** 2026-12-22.
 - **Portée :** objectifs, profil HTML, architecture, choix de la bibliothèque HTML, diagnostics, sécurité, tests, API, cibles, réutilisation et migration.
 - **Sources :** audit de l'ancien projet (partie HTML, lecture seule), spike de comparaison (branche locale `spike/html-parser-comparison`, dossier `spike/`), métadonnées NuGet et dépôts officiels consultés le 2026-12-22.
@@ -344,3 +344,16 @@ Aucune publication NuGet n'est décidée ici.
 6. **Sécurité** : schémas `http/https/mailto`, images opt-in sans réseau par défaut, `MaxDepth` 64, `MaxInputLength` 5 Mo.
 7. **Réutilisation** : aucune reprise de snapshots en bloc ; reprise de code seulement après confirmation des droits ; pas d'import d'historique.
 8. **Nom de l'API** (`Html` vs `HTML`) et espace de noms `Coldwire.QuestPDF.Html`.
+
+## 15. Mise en œuvre du palier A : écarts à la spécification
+
+Implémenté sur la branche `feat/palier-a`. Écarts et précisions :
+
+- `HtmlProfile` ne contient que `Strict` ; `LegacyIE` arrive avec B1.
+- Les diagnostics n'ont pas encore de position source ; `Construction` est une chaîne (nom de balise ou de limite) et `Count` donne le nombre d'occurrences regroupées. Les codes implémentés : `UnsupportedElement`, `UnsupportedAttribute` (Info, masqué par défaut), `OmittedContent`, `ImageSkipped`, `LimitExceeded`. `LinkRejected`, `ImageFailed`, `InvalidMarkup` et `TextDegradation` ne sont pas utilisés à ce palier.
+- `HtmlParseOptions` : ajout de `MinimumDiagnosticSeverity` (défaut `Warning`) et de `OnDiagnostic` (appelé une fois par diagnostic regroupé, en fin d'analyse) ; `MaxNodes` vaut 500 000 par défaut.
+- `HtmlRenderOptions` : `DefaultFontFamily`, `DefaultFontSize`, `ParagraphSpacing`, `ParseOptions` (utilisé par `Html(string)`). `LinkPolicy` et `ImageLoader` arrivent avec A2 et C.
+- Les balises de bloc non supportées (`div`, `li`, `td`, titres…) séparent les paragraphes ; les autres balises non supportées sont transparentes. `img` est remplacé par son texte `alt`.
+- Un `<strong>` jamais fermé reste actif dans les paragraphes suivants du **même fragment** (récupération HTML5), mais jamais au-delà ; chaque appel `Html()` est indépendant.
+- Un `<br>` final n'ajoute pas de ligne ; un paragraphe réduit à `<br>` donne une ligne vide.
+- Les snapshots sont des PNG 96 dpi comparés octet à octet (identiques sous net8.0 et net472 sur la machine de développement), et non des JPEG avec tolérance ; à reconsidérer si la CI change de machine.
