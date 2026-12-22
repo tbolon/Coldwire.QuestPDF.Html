@@ -32,6 +32,13 @@ internal sealed class HtmlConverter
     private ListBuilder? _listBuilder;
     private int _listLevel;
     private ParagraphNode? _current;
+    private readonly bool _legacy;
+    private readonly StyleInterpreter _styles;
+    private readonly LegacyNormalizer _normalizer;
+    private TextAlign? _align;
+    private bool _tight;
+    private bool _preserve;
+    private float _insetUsed;
     private int _nodeCount;
     private bool _stopped;
 
@@ -39,6 +46,10 @@ internal sealed class HtmlConverter
     {
         _options = options;
         _diagnostics = new DiagnosticCollector(options);
+        _legacy = options.Profile == HtmlProfile.LegacyIE;
+        var fonts = new FontCatalog();
+        _styles = new StyleInterpreter(_diagnostics, fonts);
+        _normalizer = new LegacyNormalizer(_diagnostics, _styles, fonts);
         _target = _blocks;
     }
 
@@ -92,12 +103,16 @@ internal sealed class HtmlConverter
         }
 
         string name = element.LocalName;
-        if (element.Attributes.Length > 0 && IsSupported(name) && HasUnsupportedAttribute(element, name))
+        if (element.Attributes.Length > 0
+            && (IsSupported(name) || (_legacy && LegacyNormalizer.Handles(name)))
+            && (_legacy ? HasUnsupportedLegacyAttribute(element, name) : HasUnsupportedAttribute(element, name)))
         {
             _diagnostics.Add(
                 HtmlDiagnosticSeverity.Info, HtmlDiagnosticCode.UnsupportedAttribute, name,
-                $"Some attributes on '{name}' are not supported by the Strict profile.", "Attributes are ignored.");
+                $"Some attributes on '{name}' are not supported by the {ProfileName} profile.", "Attributes are ignored.");
         }
+
+        if (_legacy && WalkLegacy(element, name, depth)) return;
 
         switch (name)
         {
@@ -138,7 +153,7 @@ internal sealed class HtmlConverter
             case "img":
                 _diagnostics.Add(
                     HtmlDiagnosticSeverity.Warning, HtmlDiagnosticCode.ImageSkipped, name,
-                    "Images are not rendered by the Strict profile.", "The image is omitted; its alternative text is kept.");
+                    $"Images are not rendered by the {ProfileName} profile.", "The image is omitted; its alternative text is kept.");
                 string? alt = element.GetAttribute("alt");
                 if (!string.IsNullOrWhiteSpace(alt)) AddLeaf(new TextNode(alt!));
                 break;
@@ -153,7 +168,7 @@ internal sealed class HtmlConverter
 
                 _diagnostics.Add(
                     HtmlDiagnosticSeverity.Warning, HtmlDiagnosticCode.UnsupportedElement, name,
-                    $"Element '{name}' is not supported by the Strict profile.", "The tag is ignored and its text is kept.");
+                    $"Element '{name}' is not supported by the {ProfileName} profile.", "The tag is ignored and its text is kept.");
 
                 bool block = BlockElements.Contains(name);
                 if (block) Flush();
@@ -225,17 +240,179 @@ internal sealed class HtmlConverter
         return false;
     }
 
+    private string ProfileName => _legacy ? "LegacyIE" : "Strict";
+
+    /// <summary>Attributs reconnus par le profil courant (Strict : voir <see cref="HasUnsupportedAttribute"/>).</summary>
+    private bool HasUnsupportedLegacyAttribute(IElement element, string name)
+    {
+        foreach (var attribute in element.Attributes)
+        {
+            if (!LegacyNormalizer.IsAllowedAttribute(name, attribute.Name.ToLowerInvariant())) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Profil LegacyIE : le normaliseur traduit l'élément (alias, attributs hérités, <c>style</c>) en forme canonique,
+    /// puis le convertisseur construit le modèle. Retourne false si l'élément n'est pas concerné.
+    /// </summary>
+    private bool WalkLegacy(IElement element, string name, int depth)
+    {
+        if (!LegacyNormalizer.Handles(name)) return false;
+        if (name == "li" && _listBuilder == null) return false;
+
+        var spec = _normalizer.Describe(name, element.GetAttribute);
+        var style = new ResolvedStyle();
+        style.Text.Overlay(spec.Format);
+        style.Box.Overlay(spec.Box);
+        style.Align = spec.Align;
+        _styles.ApplyStyleAttribute(element.GetAttribute("style"), spec.Class, style);
+
+        switch (spec.Kind)
+        {
+            case LegacyKind.Inline:
+                WithFormat(style.Text, () => WalkChildren(element, depth));
+                break;
+            case LegacyKind.Link:
+                string? url = ValidateLink(element.GetAttribute("href"));
+                if (url == null) WithFormat(style.Text, () => WalkChildren(element, depth));
+                else WalkWrapped(element, () => new LinkNode(url), depth, () => WithFormat(style.Text, () => WalkChildren(element, depth)));
+                break;
+            case LegacyKind.List:
+                WithAlign(style.Align, () => WithFormat(style.Text, () => NotTight(() => WalkList(element, name == "ol", depth))));
+                break;
+            case LegacyKind.Item:
+                WithAlign(style.Align, () => WithFormat(style.Text, () => NotTight(() => WalkItem(element, depth))));
+                break;
+            case LegacyKind.Rule:
+                Flush();
+                if (Count()) _target.Add(new RuleNode());
+                break;
+            default:
+                WalkLegacyBlock(element, spec, style, depth);
+                break;
+        }
+
+        return true;
+    }
+
+    private void WalkLegacyBlock(IElement element, ElementSpec spec, ResolvedStyle style, int depth)
+    {
+        Flush();
+        var savedAlign = _align;
+        bool savedTight = _tight;
+        bool savedPreserve = _preserve;
+        var outer = _target;
+
+        if (style.Align != null) _align = style.Align;
+        _tight = spec.Tight;
+        if (spec.Preserve) _preserve = true;
+
+        BoxNode? box = null;
+        float savedInset = _insetUsed;
+        if (!style.Box.IsEmpty)
+        {
+            LimitInset(style.Box);
+            if (!style.Box.IsEmpty && Count())
+            {
+                box = new BoxNode(style.Box)
+                {
+                    Tight = spec.Tight && !HasVerticalSpace(style.Box),
+                };
+                _target = box.Blocks;
+            }
+        }
+
+        WithFormat(style.Text, () => WalkChildren(element, depth));
+        Flush();
+
+        _target = outer;
+        if (box != null && box.Blocks.Count > 0) _target.Add(box);
+        _insetUsed = savedInset;
+        _align = savedAlign;
+        _tight = savedTight;
+        _preserve = savedPreserve;
+    }
+
+    private static bool HasVerticalSpace(BoxFormat box) =>
+        box.MarginTop != null || box.MarginBottom != null || box.PaddingTop != null || box.PaddingBottom != null || box.Background != null;
+
+    /// <summary>
+    /// Plafonne le retrait horizontal cumulé des boîtes imbriquées : au-delà, marges et remplissages latéraux
+    /// sont retirés (texte conservé), pour qu'une pile de blockquote ne rende jamais la largeur négative.
+    /// </summary>
+    private void LimitInset(BoxFormat box)
+    {
+        float inset = InsetPoints(box.MarginLeft) + InsetPoints(box.MarginRight) + InsetPoints(box.PaddingLeft) + InsetPoints(box.PaddingRight);
+        if (_insetUsed + inset > MaxInset)
+        {
+            box.MarginLeft = box.MarginRight = box.PaddingLeft = box.PaddingRight = null;
+            _diagnostics.Add(
+                HtmlDiagnosticSeverity.Warning, HtmlDiagnosticCode.TextDegradation, "box-inset",
+                $"Nested margins and paddings exceed {MaxInset} pt of horizontal space.",
+                "Further lateral margins and paddings are dropped; the text is kept.");
+            inset = 0;
+        }
+
+        _insetUsed += inset;
+    }
+
+    private const float MaxInset = 300f;
+
+    /// <summary>Retrait en points ; em compté sur 12 pt, la taille de base n'étant connue qu'au rendu.</summary>
+    private static float InsetPoints(Length? length) =>
+        length == null ? 0f : length.Value.Unit == LengthUnit.Em ? length.Value.Value * 12f : length.Value.Unit == LengthUnit.Point ? length.Value.Value : 0f;
+
+    private void NotTight(Action inner)
+    {
+        bool saved = _tight;
+        _tight = false;
+        inner();
+        _tight = saved;
+    }
+
+    private void WithAlign(TextAlign? align, Action inner)
+    {
+        var saved = _align;
+        if (align != null) _align = align;
+        inner();
+        _align = saved;
+    }
+
+    /// <summary>Applique un format de texte aux feuilles créées pendant <paramref name="inner"/> ; sans effet si le format est vide.</summary>
+    private void WithFormat(TextFormat format, Action inner)
+    {
+        if (format.IsEmpty)
+        {
+            inner();
+            return;
+        }
+
+        PushActive(() => new FormatNode(format));
+        inner();
+        PopActive();
+    }
+
+    private void PushActive(Func<WrapperNode> create) => _active.Add(create);
+
+    private void PopActive()
+    {
+        _active.RemoveAt(_active.Count - 1);
+        if (_open.Count > _active.Count) _open.RemoveRange(_active.Count, _open.Count - _active.Count);
+    }
+
     private void WalkChildren(IElement element, int depth)
     {
         foreach (var child in element.ChildNodes) Walk(child, depth + 1);
     }
 
-    private void WalkWrapped(IElement element, Func<WrapperNode> create, int depth)
+    private void WalkWrapped(IElement element, Func<WrapperNode> create, int depth, Action? inner = null)
     {
-        _active.Add(create);
-        WalkChildren(element, depth);
-        _active.RemoveAt(_active.Count - 1);
-        if (_open.Count > _active.Count) _open.RemoveRange(_active.Count, _open.Count - _active.Count);
+        PushActive(create);
+        if (inner == null) WalkChildren(element, depth);
+        else inner();
+        PopActive();
     }
 
     /// <summary>Suit les items d'une liste : crée le <see cref="ListNode"/> au premier item et numérote.</summary>
@@ -481,7 +658,7 @@ internal sealed class HtmlConverter
         if (leaf is TextNode { Text.Length: 0 }) return;
         if (!Count()) return;
 
-        _current ??= new ParagraphNode();
+        _current ??= new ParagraphNode { Align = _align, Tight = _tight, Preserve = _preserve };
         while (_open.Count < _active.Count)
         {
             if (!Count()) return;

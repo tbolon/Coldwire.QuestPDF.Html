@@ -7,6 +7,12 @@ public enum HtmlProfile
 {
     /// <summary>Profil A et paliers A1-A3 : <c>p</c>, <c>br</c>, <c>strong</c>, <c>em</c>, <c>u</c>, <c>ul</c>, <c>ol</c>, <c>li</c>, <c>a[href]</c> (http, https, mailto), <c>span[style=color:#RRGGBB]</c>. Le reste est ignoré, texte conservé.</summary>
     Strict,
+
+    /// <summary>
+    /// <see cref="Strict"/> plus le HTML hérité d'Internet Explorer (paliers B1 et B3) : alias <c>b i s strike del font div center h1-h6 blockquote pre hr sub sup</c>
+    /// et attribut <c>style</c> étendu. Les tables (B2) ne sont pas encore prises en charge.
+    /// </summary>
+    LegacyIE,
 }
 
 /// <summary>

@@ -18,6 +18,8 @@ internal static class WhitespaceCollapser
     /// <summary>Collapse puis élague ; retourne false si le paragraphe est vide et doit disparaître.</summary>
     public static bool Normalize(ParagraphNode paragraph)
     {
+        if (paragraph.Preserve) return NormalizePreserved(paragraph);
+
         var state = new State();
         Collapse(paragraph.Children, state);
         TrimTrailingSpace(state);
@@ -39,6 +41,48 @@ internal static class WhitespaceCollapser
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Texte préformaté : espaces et sauts de ligne conservés, tabulations ramenées à quatre espaces,
+    /// un seul saut de ligne final retiré (comme un navigateur).
+    /// </summary>
+    private static bool NormalizePreserved(ParagraphNode paragraph)
+    {
+        ExpandTabs(paragraph.Children);
+        Prune(paragraph.Children);
+        TrimOneTrailingNewline(paragraph.Children);
+        Prune(paragraph.Children);
+        return paragraph.Children.Count > 0;
+    }
+
+    private static void ExpandTabs(List<InlineNode> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            if (node is TextNode t) t.Text = t.Text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\t", "    ");
+            else if (node is WrapperNode w) ExpandTabs(w.Children);
+        }
+    }
+
+    private static bool TrimOneTrailingNewline(List<InlineNode> nodes)
+    {
+        for (int i = nodes.Count - 1; i >= 0; i--)
+        {
+            switch (nodes[i])
+            {
+                case TextNode t when t.Text.Length > 0:
+                    if (t.Text.EndsWith("\n", StringComparison.Ordinal)) t.Text = t.Text.Substring(0, t.Text.Length - 1);
+                    return true;
+                case WrapperNode w:
+                    if (TrimOneTrailingNewline(w.Children)) return true;
+                    break;
+                default:
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     private static void Collapse(List<InlineNode> nodes, State state)

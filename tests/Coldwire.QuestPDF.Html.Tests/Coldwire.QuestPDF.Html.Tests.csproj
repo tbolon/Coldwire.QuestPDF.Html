@@ -21,5 +21,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Coldwire.QuestPDF.Html\Coldwire.QuestPDF.Html.csproj" />
     <None Include="Snapshots\**" CopyToOutputDirectory="Never" />
+    <EmbeddedResource Include="Corpus\**\*.html" />
   </ItemGroup>
 </Project>
