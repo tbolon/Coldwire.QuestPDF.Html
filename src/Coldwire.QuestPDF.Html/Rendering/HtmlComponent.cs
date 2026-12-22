@@ -77,6 +77,9 @@ internal sealed class HtmlComponent : IComponent
             case BoxNode box:
                 RenderBox(container, box);
                 break;
+            case TableNode table:
+                RenderTable(container, table);
+                break;
             case RuleNode:
                 container.PaddingVertical(2).LineHorizontal(1).LineColor(Colors.Grey.Medium);
                 break;
@@ -118,6 +121,173 @@ internal sealed class HtmlComponent : IComponent
         else
         {
             Inner(container);
+        }
+    }
+
+    private const string TableBorderColor = "#808080";
+
+    /// <summary>Remplissage de cellule par défaut d'Internet Explorer : 1 px.</summary>
+    private const float DefaultCellPadding = 0.75f;
+
+    /// <summary>Au-delà de ce nombre d'emplacements, les trous de la grille ne reçoivent pas de bordure (taille de rendu bornée).</summary>
+    private const int MaxGapSlots = 50_000;
+
+    /// <summary>Somme maximale des colonnes de largeur fixe (points) ; environ la largeur utile d'une page A4.</summary>
+    private const float MaxFixedColumnsWidth = 480f;
+
+    private void RenderTable(IContainer container, TableNode table)
+    {
+        if (table.Caption.Count > 0)
+        {
+            container.Column(column =>
+            {
+                column.Spacing(_options.ParagraphSpacing);
+                RenderBlocks(column.Item(), table.Caption, _options.ParagraphSpacing);
+                RenderTableBox(column.Item(), table);
+            });
+            return;
+        }
+
+        RenderTableBox(container, table);
+    }
+
+    /// <summary>Largeur et position du tableau : sans largeur, il occupe toute la largeur disponible.</summary>
+    private void RenderTableBox(IContainer container, TableNode table)
+    {
+        var align = table.Align ?? TextAlign.Left;
+        if (table.Width is { Unit: LengthUnit.Percent } percent && percent.Value < 100f)
+        {
+            float rest = 100f - percent.Value;
+            float before = align == TextAlign.Center ? rest / 2f : align == TextAlign.Right ? rest : 0f;
+            container.Row(row =>
+            {
+                if (before > 0f) row.RelativeItem(before);
+                RenderGrid(row.RelativeItem(percent.Value), table);
+                if (rest - before > 0f) row.RelativeItem(rest - before);
+            });
+        }
+        else if (table.Width is { Unit: LengthUnit.Point } width)
+        {
+            if (align == TextAlign.Center) container = container.AlignCenter();
+            else if (align == TextAlign.Right) container = container.AlignRight();
+            RenderGrid(container.MaxWidth(width.Value), table);
+        }
+        else
+        {
+            RenderGrid(container, table);
+        }
+    }
+
+    private void RenderGrid(IContainer container, TableNode table)
+    {
+        float outer = table.Border ?? 0f;
+        float inner = outer > 0f ? Math.Min(outer, DefaultCellPadding) : 0f;
+        float padding = table.CellPadding ?? DefaultCellPadding;
+        bool bordered = outer > 0f;
+        var border = Color.FromHex(TableBorderColor);
+
+        // Emplacements non couverts : rendus (bordure, fond) pour que la grille reste continue.
+        bool[,]? covered = null;
+        if ((bordered || table.Background != null) && (long)table.Rows * table.Columns <= MaxGapSlots)
+        {
+            covered = new bool[table.Rows, table.Columns];
+            foreach (var cell in table.Cells)
+            {
+                for (int r = cell.Row; r < cell.Row + cell.RowSpan; r++)
+                {
+                    for (int c = cell.Column; c < cell.Column + cell.ColSpan; c++) covered[r, c] = true;
+                }
+            }
+        }
+
+        container.Table(grid =>
+        {
+            grid.ColumnsDefinition(columns => DefineColumns(columns, table));
+
+            void Frame(IContainer slot, int row, int column, int rowSpan, int columnSpan, string? background, Action<IContainer> content)
+            {
+                var framed = slot;
+                string? fill = background ?? table.Background;
+                if (fill != null) framed = framed.Background(Color.FromHex(fill));
+                if (bordered)
+                {
+                    float left = column == 0 ? outer : inner;
+                    float top = row == 0 ? outer : inner;
+                    float right = column + columnSpan == table.Columns ? outer : 0f;
+                    float bottom = row + rowSpan == table.Rows ? outer : 0f;
+                    framed = framed.BorderColor(border);
+                    if (left > 0f) framed = framed.BorderLeft(left);
+                    if (top > 0f) framed = framed.BorderTop(top);
+                    if (right > 0f) framed = framed.BorderRight(right);
+                    if (bottom > 0f) framed = framed.BorderBottom(bottom);
+                }
+
+                content(framed);
+            }
+
+            foreach (var cell in table.Cells)
+            {
+                var slot = grid.Cell().Row((uint)cell.Row + 1).Column((uint)cell.Column + 1)
+                    .RowSpan((uint)cell.RowSpan).ColumnSpan((uint)cell.ColSpan);
+                var node = cell;
+                Frame(slot, cell.Row, cell.Column, cell.RowSpan, cell.ColSpan, cell.Background, framed =>
+                {
+                    var padded = framed
+                        .PaddingTop(node.Padding.Top ?? padding).PaddingRight(node.Padding.Right ?? padding)
+                        .PaddingBottom(node.Padding.Bottom ?? padding).PaddingLeft(node.Padding.Left ?? padding);
+                    padded = node.VAlign switch
+                    {
+                        CellVAlign.Top => padded.AlignTop(),
+                        CellVAlign.Bottom => padded.AlignBottom(),
+                        _ => padded.AlignMiddle(),
+                    };
+                    RenderBlocks(padded, node.Blocks, _options.ParagraphSpacing);
+                });
+            }
+
+            if (covered == null) return;
+            for (int r = 0; r < table.Rows; r++)
+            {
+                bool rowUsed = false;
+                for (int c = 0; c < table.Columns && !rowUsed; c++) rowUsed = covered[r, c];
+                if (!rowUsed) continue;
+
+                for (int c = 0; c < table.Columns; c++)
+                {
+                    if (covered[r, c]) continue;
+                    var slot = grid.Cell().Row((uint)r + 1).Column((uint)c + 1);
+                    Frame(slot, r, c, 1, 1, null, framed => framed.PaddingVertical(padding).PaddingHorizontal(padding));
+                }
+            }
+        });
+    }
+
+    /// <summary>Colonnes : largeurs en points constantes, pourcentages et colonnes libres se partagent le reste proportionnellement.</summary>
+    private static void DefineColumns(TableColumnsDefinitionDescriptor columns, TableNode table)
+    {
+        float percentSum = 0f;
+        int free = 0;
+        foreach (var width in table.ColumnWidths)
+        {
+            if (width is { Unit: LengthUnit.Percent } p) percentSum += p.Value;
+            else if (width is not { Unit: LengthUnit.Point }) free++;
+        }
+
+        // Largeurs fixes cumulées au-delà d'une largeur de page courante : réduites proportionnellement pour ne jamais déborder.
+        float fixedSum = 0f;
+        foreach (var width in table.ColumnWidths)
+        {
+            if (width is { Unit: LengthUnit.Point } p) fixedSum += Math.Max(p.Value, 1f);
+        }
+
+        float scale = fixedSum > MaxFixedColumnsWidth ? MaxFixedColumnsWidth / fixedSum : 1f;
+        float freeWeight = free == 0 ? 0f : Math.Max(100f - percentSum, 10f * free) / free;
+        for (int i = 0; i < table.Columns; i++)
+        {
+            var width = i < table.ColumnWidths.Count ? table.ColumnWidths[i] : null;
+            if (width is { Unit: LengthUnit.Point } points) columns.ConstantColumn(Math.Max(points.Value, 1f) * scale);
+            else if (width is { Unit: LengthUnit.Percent } percent) columns.RelativeColumn(Math.Max(percent.Value, 1f));
+            else columns.RelativeColumn(freeWeight);
         }
     }
 

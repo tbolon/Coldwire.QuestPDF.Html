@@ -2,7 +2,7 @@
 
 Bibliothèque .NET destinée à insérer du HTML dans des documents [QuestPDF](https://www.questpdf.com/).
 
-> **État :** paliers A, A1, A2 et A3 implémentés (`p br strong em u ul ol li a span`) ; profil `LegacyIE` (paliers B1 et B3) implémenté ; B2 (tables) à venir. Aucun package NuGet n'est publié.
+> **État :** paliers A, A1, A2 et A3 implémentés (`p br strong em u ul ol li a span`) ; profil `LegacyIE` (paliers B1, B2 et B3) implémenté. Aucun package NuGet n'est publié.
 > Spécification approuvée : [`docs/superpowers/specs/`](docs/superpowers/specs/2026-12-22-conception-initiale.md).
 
 ## Objectif
@@ -52,7 +52,7 @@ Le HTML mal formé est récupéré comme par un navigateur (analyse HTML5).
 - **Liens** (`a href`) : schémas `http`, `https`, `mailto` uniquement. Tout autre schéma (`javascript:`, `data:`, `file:`…), toute URL relative, protocole-relative ou contenant espaces, caractères de contrôle ou antislash est refusé : le texte est conservé sans lien et un diagnostic `LinkRejected` est produit. Les liens sont rendus en bleu souligné.
 - **Couleur** (`span style="color:#RRGGBB"`) : seule la déclaration `color` au format `#RRGGBB` est interprétée (pas de cascade, pas de `<style>` ni de classes). Toute autre déclaration ou valeur (`red`, `#f00`, `rgb()`…) est ignorée avec un diagnostic `UnsupportedStyle`, le texte est conservé.
 
-## Profil `LegacyIE` (paliers B1 et B3)
+## Profil `LegacyIE` (paliers B1, B2 et B3)
 
 ```csharp
 var model = HtmlDocumentModel.Parse(html, new HtmlParseOptions { Profile = HtmlProfile.LegacyIE });
@@ -65,7 +65,8 @@ var model = HtmlDocumentModel.Parse(html, new HtmlParseOptions { Profile = HtmlP
 - **Couleurs** : `#rgb`, `#rrggbb`, noms CSS, `rgb()` (entiers ou pourcentages). `hsl()`, `rgba()`, `windowtext` et les autres mots-clés sont **ignorés avec un diagnostic** `UnsupportedStyle` (jamais devinés) ; le texte est conservé.
 - **Polices** : `font face` et `font-family` ne sont utilisés que si la police est enregistrée auprès de QuestPDF (`FontManager`) ; sinon la police par défaut est conservée et un diagnostic est produit (QuestPDF refuse sinon de générer le document). Un bloc `pre` utilise une police à chasse fixe enregistrée (Consolas, Courier New…) si elle existe ; sinon un diagnostic `TextDegradation` (`pre-font`) est produit.
 - **Limites** : valeurs bornées (marges et remplissages 300 pt, largeur 2 000 pt, taille de police 300 pt), retrait horizontal cumulé des boîtes imbriquées plafonné à 300 pt (`TextDegradation`, `box-inset`).
-- Les tables (`table tr td th`) arrivent avec B2 : leur texte est aujourd'hui conservé en paragraphes, avec un diagnostic `UnsupportedElement`.
+- **Tables (B2)** : `table tr td th caption col colgroup`, `thead tbody tfoot` (conteneurs transparents, ordre du document conservé), `colspan` et `rowspan`, et les attributs IE `border`, `cellpadding`, `bgcolor`, `width`, `align` (sur `table`), `align`, `valign`, `bgcolor` (sur `tr`, `td`, `th`), `width` (cellule et `col`). Rendu par `Table` de QuestPDF : chaque cellule est une colonne de blocs indépendante (paragraphes, listes, tables imbriquées), sans fusion de blocs ni fuite de style d'une cellule à l'autre. `th` est gras et centré, `valign` vaut `middle` par défaut comme dans IE, `border="N"` trace une bordure extérieure de N px et des filets intérieurs de 1 px (gris), `cellpadding` vaut 1 px par défaut. Dans une cellule, `style` lit `background-color`, `width`, `padding`, `text-align`, `vertical-align` et les propriétés de texte. Sans `width`, un tableau occupe toute la largeur disponible (IE l'ajustait au contenu) et les colonnes sans largeur se partagent le reste à parts égales (pas de largeur automatique selon le contenu).
+- **Tables : cas tolérants et limites** : cellules manquantes (la grille reste continue), `colspan`/`rowspan` invalides (retour à 1, `UnsupportedAttribute`) ou démesurés (bornés à 64 colonnes et 1 000 lignes, `LimitExceeded`), recouvrement par un `rowspan` précédent (`colspan` réduit, `TextDegradation`), tables vides (rien), tables imbriquées jusqu'à 5 niveaux (au-delà : paragraphes, `TextDegradation` `table-depth`). `HtmlParseOptions.MaxTableCells` (10 000) borne le nombre de cellules : les cellules suivantes sont repliées dans la dernière (texte conservé, `LimitExceeded`) ; il en va de même au-delà de 64 colonnes ou 2 000 lignes. `tr`/`td` hors d'une `table` sont supprimés par l'analyse HTML5, leur texte est conservé mais sans séparation entre cellules. Non gérés (ignorés, `Info` ou `UnsupportedStyle`) : `cellspacing`, `height`, `nowrap`, bordures et marges en `style`, répétition de l'en-tête sur chaque page.
 
 ## Diagnostics
 

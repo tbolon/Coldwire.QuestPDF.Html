@@ -15,6 +15,9 @@ internal enum ElementClass
 
     /// <summary>Liste ou item : propriétés de texte et alignement seulement.</summary>
     Other,
+
+    /// <summary>Table, ligne ou cellule : texte, fond, largeur, remplissage, alignement horizontal et vertical (pas de marge).</summary>
+    Cell,
 }
 
 /// <summary>Résultat de l'interprétation d'un élément : texte, boîte et alignement.</summary>
@@ -25,6 +28,8 @@ internal sealed class ResolvedStyle
     public BoxFormat Box { get; } = new();
 
     public TextAlign? Align { get; set; }
+
+    public CellVAlign? VAlign { get; set; }
 }
 
 /// <summary>
@@ -174,12 +179,20 @@ internal sealed class StyleInterpreter
                 }
 
                 break;
+            case "vertical-align":
+                if (cls != ElementClass.Cell) Report(property, "The 'vertical-align' property only applies to table cells.");
+                else if (TryVerticalAlign(value, out CellVAlign valign)) target.VAlign = valign;
+                else Report(property, $"The vertical-align '{Shorten(value)}' is not supported.");
+                break;
             case "margin":
-            case "padding":
             case "margin-top":
             case "margin-right":
             case "margin-bottom":
             case "margin-left":
+                if (cls == ElementClass.Cell) Report(property, "Table cells have no margin.");
+                else if (RequireBlock(property, cls)) ApplySides(property, value, target.Box);
+                break;
+            case "padding":
             case "padding-top":
             case "padding-right":
             case "padding-bottom":
@@ -197,7 +210,7 @@ internal sealed class StyleInterpreter
 
     private bool RequireBlock(string property, ElementClass cls)
     {
-        if (cls == ElementClass.Block) return true;
+        if (cls == ElementClass.Block || cls == ElementClass.Cell) return true;
         Report(property, $"The '{property}' property only applies to block elements (p, div, headings, blockquote, pre, center).");
         return false;
     }
@@ -249,7 +262,7 @@ internal sealed class StyleInterpreter
         }
 
         if (!TryColor(property, value, out string hex)) return;
-        if (cls == ElementClass.Block) target.Box.Background = hex;
+        if (cls == ElementClass.Block || cls == ElementClass.Cell) target.Box.Background = hex;
         else target.Text.Background = hex;
     }
 
@@ -376,6 +389,26 @@ internal sealed class StyleInterpreter
                 return true;
             case "justify":
                 align = TextAlign.Justify;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Alignement vertical d'une cellule ; <c>baseline</c> est ramené à <c>top</c>.</summary>
+    internal static bool TryVerticalAlign(string value, out CellVAlign align)
+    {
+        align = CellVAlign.Top;
+        switch (value.Trim().ToLowerInvariant())
+        {
+            case "top":
+            case "baseline":
+                return true;
+            case "middle":
+                align = CellVAlign.Middle;
+                return true;
+            case "bottom":
+                align = CellVAlign.Bottom;
                 return true;
             default:
                 return false;

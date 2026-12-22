@@ -9,8 +9,8 @@ public enum HtmlProfile
     Strict,
 
     /// <summary>
-    /// <see cref="Strict"/> plus le HTML hérité d'Internet Explorer (paliers B1 et B3) : alias <c>b i s strike del font div center h1-h6 blockquote pre hr sub sup</c>
-    /// et attribut <c>style</c> étendu. Les tables (B2) ne sont pas encore prises en charge.
+    /// <see cref="Strict"/> plus le HTML hérité d'Internet Explorer (paliers B1, B2 et B3) : alias <c>b i s strike del font div center h1-h6 blockquote pre hr sub sup</c>,
+    /// attribut <c>style</c> étendu, et tables (<c>table tr td th</c>, <c>colspan</c>, <c>rowspan</c>, attributs IE).
     /// </summary>
     LegacyIE,
 }

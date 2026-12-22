@@ -92,7 +92,7 @@ public class TableTests
         Assert.Equal(64, tree.Split(new[] { "cell[" }, StringSplitOptions.None).Length - 1);
         Assert.Contains("p(\"c64\") p(\"c65\")", tree);
         Assert.Contains("p(\"c70\")", tree);
-        Assert.Equal(new[] { "LimitExceeded:MaxTableColumns:1" }, Legacy.Diags(model));
+        Assert.Equal(new[] { "LimitExceeded:MaxTableColumns:6" }, Legacy.Diags(model));
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public class TableTests
         Assert.Equal(
             "table[cols=3 rows=2](cell[r0c0](p(\"1\")) cell[r0c1](p(\"2\")) cell[r0c2](p(\"3\")) cell[r1c0](p(\"4\") p(\"5\") p(\"6\") p(\"7\") p(\"8\") p(\"9\")))",
             model.ToTreeString());
-        Assert.Equal(new[] { "LimitExceeded:MaxTableCells:1" }, Legacy.Diags(model));
+        Assert.Equal(new[] { "LimitExceeded:MaxTableCells:5" }, Legacy.Diags(model));
     }
 
     [Theory]
@@ -370,4 +370,36 @@ public class TableTests
             "<table border=1 cellpadding=3 width=90%><col width=20%><tr><td rowspan=2>a</td><td colspan=2>b</td></tr><tr><td>c</td></tr><tr><td>d</td></tr></table>";
         Assert.True(SnapshotHelper.Pdf(html, HtmlProfile.LegacyIE).Length > 100);
     }
+
+    [Theory]
+    [InlineData("<table border=1 width=2000><col width=900><col width=900><tr><td>a</td><td>b</td><td>c</td></tr></table>")]
+    [InlineData("<table border=1 cellpadding=50 width=100%><tr><td>a</td><td>b</td><td>c</td><td>d</td></tr></table>")]
+    [InlineData("<table border=1><tr><td width=60%>a</td><td width=60%>b</td><td width=60%>c</td></tr></table>")]
+    [InlineData("<table border=1><tr><td style=\"padding:300pt\">a</td><td>b</td></tr></table>")]
+    [InlineData("<table border=1 width=30><tr><td>a very long unbreakable-word-here</td><td>b</td></tr></table>")]
+    public void Awkward_widths_never_fail_the_layout(string html) =>
+        Assert.True(SnapshotHelper.Pdf(html, HtmlProfile.LegacyIE).Length > 100);
+
+    [Fact]
+    public void Cell_padding_is_bounded_with_a_diagnostic()
+    {
+        var model = Legacy.Parse(Table("<tr><td style=\"padding:300pt\">a</td></tr>", " cellpadding=500"));
+        Assert.Equal("table[cols=1 rows=1 cp=15pt](cell[r0c0 pad=15pt](p(\"a\")))", model.ToTreeString());
+        Assert.Equal(new[] { "UnsupportedAttribute:table[cellpadding]:out-of-range:1", "UnsupportedStyle:padding:out-of-range:1" }, Legacy.Diags(model));
+    }
+
+    [Fact]
+    public void A_table_in_a_centered_block_is_centered_when_narrower_than_the_page() =>
+        Assert.StartsWith("table[cols=1 rows=1 w=50% align=center]", Legacy.Tree("<center><table width=50%><tr><td>a</td></tr></table></center>"));
+
+    [Fact]
+    public void A_large_table_within_limits_renders_and_keeps_every_cell()
+    {
+        string rows = string.Concat(Enumerable.Range(0, 200).Select(r => "<tr>" + string.Concat(Enumerable.Range(0, 10).Select(c => $"<td>r{r}c{c}</td>")) + "</tr>"));
+        var model = Legacy.Parse(Table(rows, " border=1"));
+        Assert.Empty(model.Diagnostics);
+        Assert.Equal(2000, model.ToTreeString().Split(new[] { "cell[" }, StringSplitOptions.None).Length - 1);
+        Assert.True(SnapshotHelper.Pdf(Table(rows, " border=1"), HtmlProfile.LegacyIE).Length > 1000);
+    }
 }
+

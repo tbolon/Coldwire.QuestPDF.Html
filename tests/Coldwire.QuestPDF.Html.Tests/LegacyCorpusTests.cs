@@ -13,7 +13,7 @@ public class LegacyCorpusTests
     public static IEnumerable<object[]> Files() =>
         new[]
         {
-            "bulletin-quartier", "compte-rendu-atelier", "fiche-recette", "message-court", "couleurs-et-tailles", "liens-et-listes",
+            "bulletin-quartier", "compte-rendu-atelier", "fiche-recette", "message-court", "couleurs-et-tailles", "liens-et-listes", "planning-benevoles", "tableau-budget",
         }.Select(n => new object[] { n });
 
     private static string Load(string name)
@@ -49,6 +49,10 @@ public class LegacyCorpusTests
                     foreach (var item in l.Items) CollectText(item.Blocks, sb);
                     break;
                 case BoxNode b: CollectText(b.Blocks, sb); break;
+                case TableNode t:
+                    CollectText(t.Caption, sb);
+                    foreach (var cell in t.Cells) CollectText(cell.Blocks, sb);
+                    break;
             }
         }
     }
@@ -95,6 +99,8 @@ public class LegacyCorpusTests
     [InlineData("message-court", "UnsupportedStyle:font-family:5|UnsupportedStyle:color:windowtext:1")]
     [InlineData("couleurs-et-tailles", "UnsupportedStyle:color:hsl():1|UnsupportedStyle:color:rgba():1")]
     [InlineData("liens-et-listes", "LinkRejected:javascript:1|ImageSkipped:img:1")]
+    [InlineData("planning-benevoles", "UnsupportedStyle:font-family:1")]
+    [InlineData("tableau-budget", "UnsupportedStyle:border-collapse:1|UnsupportedStyle:border:4|UnsupportedStyle:mso-border-alt:1|UnsupportedStyle:mso-yfti-irow:3|UnsupportedStyle:border-left:1|UnsupportedStyle:border-top:2|UnsupportedElement:o:p:1")]
     public void Diagnostics_are_grouped_and_stable(string name, string expected) =>
         Assert.Equal(expected, string.Join("|", Legacy.Diags(Load(name))));
 
