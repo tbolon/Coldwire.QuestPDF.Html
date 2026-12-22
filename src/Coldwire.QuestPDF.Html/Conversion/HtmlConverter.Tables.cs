@@ -76,7 +76,7 @@ internal sealed partial class HtmlConverter
         if (style.Box.Background != null) table.Background = style.Box.Background;
         if (style.Box.Width != null) table.Width = ToPoints(style.Box.Width.Value);
         if (table.Align == null && _align is TextAlign.Center or TextAlign.Right) table.Align = _align;
-        IgnoreCellOnlyStyle(style, "table", width: false);
+        IgnoreCellOnlyStyle(style, "table", width: false, verticalAlign: true);
 
         var builder = new TableBuilder(table, _options.MaxTableCells) { DefaultAlign = style.Align };
         _tableDepth++;
@@ -253,6 +253,10 @@ internal sealed partial class HtmlConverter
         ReportUnreadAttributes(tr, "tr");
         b.Row++;
         b.Column = 0;
+        if (b.Row == TableNode.MaxRows)
+        {
+            Limit("MaxTableRows", "A table exceeds the maximum number of rows.", "Cells in the extra rows are merged into the last cell; the text is kept.");
+        }
 
         var style = new ResolvedStyle();
         var row = new RowProps
@@ -265,7 +269,7 @@ internal sealed partial class HtmlConverter
         row.Background = style.Box.Background ?? row.Background;
         row.Align = style.Align ?? row.Align;
         row.VAlign = style.VAlign ?? row.VAlign;
-        IgnoreCellOnlyStyle(style, "tr", width: true);
+        IgnoreCellOnlyStyle(style, "tr", width: true, verticalAlign: false);
 
         WithFormat(style.Text, () =>
         {
@@ -308,12 +312,13 @@ internal sealed partial class HtmlConverter
         if (header && style.Text.Bold == null) style.Text.Bold = true;
 
         // Les cellules en trop sont repliées dans la dernière : le texte reste, la grille reste bornée.
+        int gridRow = Math.Min(b.Row, TableNode.MaxRows - 1); // aucune cellule au-delà de la dernière ligne autorisée
         string? foldReason = null;
         if (b.Last != null && b.Table.Cells.Count >= b.MaxCells) foldReason = nameof(HtmlParseOptions.MaxTableCells);
         else if (b.Last != null && b.Row >= TableNode.MaxRows) foldReason = "MaxTableRows";
 
         int column = b.Column;
-        while (foldReason == null && b.Occupied(column, b.Row)) column++;
+        while (foldReason == null && b.Occupied(column, gridRow)) column++;
         if (foldReason == null && column >= TableNode.MaxColumns && b.Last != null) foldReason = "MaxTableColumns";
 
         if (foldReason != null)
@@ -328,7 +333,7 @@ internal sealed partial class HtmlConverter
         while (fit < colspan)
         {
             if (column + fit >= TableNode.MaxColumns) { limited = true; break; }
-            if (b.Occupied(column + fit, b.Row)) break;
+            if (b.Occupied(column + fit, gridRow)) break;
             fit++;
         }
 
@@ -347,7 +352,7 @@ internal sealed partial class HtmlConverter
 
         var cell = new TableCellNode
         {
-            Row = b.Row,
+            Row = gridRow,
             Column = column,
             ColSpan = fit,
             RowSpan = rowspan,
@@ -375,7 +380,7 @@ internal sealed partial class HtmlConverter
         for (int i = column; i < column + fit; i++)
         {
             while (b.Until.Count <= i) b.Until.Add(-1);
-            b.Until[i] = b.Row + rowspan - 1;
+            b.Until[i] = gridRow + rowspan - 1;
         }
 
         b.Column = column + fit;
@@ -409,7 +414,7 @@ internal sealed partial class HtmlConverter
     private static void FinishTable(TableBuilder b)
     {
         var table = b.Table;
-        int totalRows = b.Row + 1;
+        int totalRows = Math.Min(b.Row + 1, TableNode.MaxRows);
         foreach (var cell in table.Cells)
         {
             cell.RowSpan = Math.Max(1, Math.Min(cell.RowSpan, totalRows - cell.Row));
@@ -469,8 +474,15 @@ internal sealed partial class HtmlConverter
     private static float? CellInset(Length? length) =>
         length == null || length.Value.Unit == LengthUnit.Percent ? null : ToPoints(length.Value).Value;
 
-    private void IgnoreCellOnlyStyle(ResolvedStyle style, string element, bool width)
+    private void IgnoreCellOnlyStyle(ResolvedStyle style, string element, bool width, bool verticalAlign)
     {
+        if (verticalAlign && style.VAlign != null)
+        {
+            _diagnostics.Add(
+                HtmlDiagnosticSeverity.Warning, HtmlDiagnosticCode.UnsupportedStyle, "vertical-align",
+                $"Vertical alignment only applies to table rows and cells, not to '{element}'.", "The declaration is ignored and the text is kept.");
+        }
+
         var box = style.Box;
         if (box.PaddingTop != null || box.PaddingRight != null || box.PaddingBottom != null || box.PaddingLeft != null)
         {

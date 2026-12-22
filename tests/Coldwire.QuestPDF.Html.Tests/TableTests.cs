@@ -401,5 +401,53 @@ public class TableTests
         Assert.Equal(2000, model.ToTreeString().Split(new[] { "cell[" }, StringSplitOptions.None).Length - 1);
         Assert.True(SnapshotHelper.Pdf(Table(rows, " border=1"), HtmlProfile.LegacyIE).Length > 1000);
     }
+
+    [Fact]
+    public void Many_empty_rows_before_the_first_cell_keep_the_grid_bounded()
+    {
+        var model = Legacy.Parse(Table(string.Concat(Enumerable.Repeat("<tr></tr>", 2500)) + "<tr><td>x</td></tr>"));
+        Assert.Equal("table[cols=1 rows=2000](cell[r1999c0](p(\"x\")))", model.ToTreeString());
+        Assert.Equal(new[] { "LimitExceeded:MaxTableRows:1" }, Legacy.Diags(model));
+    }
+
+    [Fact]
+    public void Huge_rowspan_near_the_row_limit_and_rows_after_it_stay_bounded_and_keep_their_text()
+    {
+        string rows = string.Concat(Enumerable.Range(0, 1999).Select(i => "<tr><td>.</td></tr>"))
+            + "<tr><td rowspan=\"1000\">big</td></tr>"
+            + string.Concat(Enumerable.Range(0, 3000).Select(i => $"<tr></tr>")) + "<tr><td>after</td></tr>";
+        var model = Legacy.Parse(Table(rows));
+        string tree = model.ToTreeString();
+        Assert.StartsWith("table[cols=1 rows=2000](", tree);
+        Assert.Contains("cell[r1999c0](p(\"big\") p(\"after\"))", tree);
+        Assert.Contains(model.Diagnostics, d => d.Code == HtmlDiagnosticCode.LimitExceeded && d.Construction == "MaxTableRows");
+    }
+
+    [Fact]
+    public void Cells_after_the_row_limit_are_folded_and_keep_their_text()
+    {
+        string rows = string.Concat(Enumerable.Range(0, 2100).Select(i => $"<tr><td>t{i}</td></tr>"));
+        var model = Legacy.Parse(Table(rows));
+        string tree = model.ToTreeString();
+        Assert.StartsWith("table[cols=1 rows=2000](", tree);
+        Assert.Contains("p(\"t2099\")", tree);
+        Assert.Contains(model.Diagnostics, d => d.Code == HtmlDiagnosticCode.LimitExceeded && d.Construction == "MaxTableRows");
+    }
+
+    [Fact]
+    public void Huge_colspan_in_a_late_column_stays_within_the_column_limit()
+    {
+        var model = Legacy.Parse(Table("<tr><td>a</td><td colspan=\"999999999999\">b</td></tr>"));
+        Assert.Equal("table[cols=64 rows=1](cell[r0c0](p(\"a\")) cell[r0c1 cs=63](p(\"b\")))", model.ToTreeString());
+        Assert.Equal(new[] { "LimitExceeded:colspan:2" }, Legacy.Diags(model));
+    }
+
+    [Fact]
+    public void Vertical_align_style_on_a_table_is_reported()
+    {
+        var model = Legacy.Parse(Table("<tr><td>a</td></tr>", " style=\"vertical-align:top\""));
+        Assert.Equal("table[cols=1 rows=1](cell[r0c0](p(\"a\")))", model.ToTreeString());
+        Assert.Equal(new[] { "UnsupportedStyle:vertical-align:1" }, Legacy.Diags(model));
+    }
 }
 
