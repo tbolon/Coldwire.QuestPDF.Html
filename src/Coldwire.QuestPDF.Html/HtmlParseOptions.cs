@@ -32,6 +32,9 @@ public sealed class HtmlParseOptions
     /// <summary>Nombre maximal de nœuds produits. Au-delà, le contenu est tronqué. Par défaut 500 000.</summary>
     public int MaxNodes { get; set; } = 500_000;
 
+    /// <summary>Nombre maximal de cellules de table conservées par table (profil <see cref="HtmlProfile.LegacyIE"/>). Au-delà, le contenu des cellules suivantes est replié dans la dernière cellule. Par défaut 10 000.</summary>
+    public int MaxTableCells { get; set; } = 10_000;
+
     /// <summary>Nombre maximal de diagnostics distincts conservés. Par défaut 100.</summary>
     public int MaxDiagnostics { get; set; } = 100;
 
