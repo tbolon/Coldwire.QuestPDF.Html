@@ -72,6 +72,31 @@ public class DiagnosticsAndLimitsTests
     }
 
     [Fact]
+    public void Beyond_max_depth_omitted_elements_are_not_rendered_as_text()
+    {
+        var html = "<div><div><div><div>" + "<div>visible<script>secret()</script><style>.x{}</style><template>tpl</template><p>suite</p></div>" + "</div></div></div></div>";
+        var model = HtmlDocumentModel.Parse(html, new HtmlParseOptions { MaxDepth = 3 });
+        var tree = model.ToTreeString();
+        Assert.Contains("visible", tree);
+        Assert.Contains("suite", tree);
+        Assert.DoesNotContain("secret", tree);
+        Assert.DoesNotContain(".x{}", tree);
+        Assert.DoesNotContain("tpl", tree);
+    }
+
+    [Fact]
+    public void Many_adjacent_text_nodes_are_merged_in_linear_time()
+    {
+        var html = "<p>" + string.Concat(Enumerable.Repeat("<span>x</span>", 100_000)) + "</p>";
+        var options = new HtmlParseOptions { MaxNodes = 1_000_000, MaxInputLength = 10_000_000 };
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var model = HtmlDocumentModel.Parse(html, options);
+        sw.Stop();
+        Assert.Contains(new string('x', 100_000), model.ToTreeString());
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"Trop lent : {sw.Elapsed}");
+    }
+
+    [Fact]
     public void Very_deep_nesting_does_not_overflow_the_stack()
     {
         var html = string.Concat(Enumerable.Repeat("<div>", 100_000)) + "x";

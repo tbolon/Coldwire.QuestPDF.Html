@@ -101,29 +101,44 @@ internal static class WhitespaceCollapser
 
     private static void Prune(List<InlineNode> nodes)
     {
-        for (int i = nodes.Count - 1; i >= 0; i--)
+        // Une seule passe : retire les nœuds vides et fusionne les nœuds texte adjacents
+        // (balises ignorées, entités, etc.) sans concaténation répétée.
+        int write = 0;
+        System.Text.StringBuilder? merged = null;
+        TextNode? head = null;
+        for (int read = 0; read < nodes.Count; read++)
         {
-            switch (nodes[i])
+            var node = nodes[read];
+            if (node is StyleNode s)
             {
-                case TextNode t when t.Text.Length == 0:
-                    nodes.RemoveAt(i);
-                    break;
-                case StyleNode s:
-                    Prune(s.Children);
-                    if (s.Children.Count == 0) nodes.RemoveAt(i);
-                    break;
+                Prune(s.Children);
+                if (s.Children.Count == 0) continue;
             }
+
+            if (node is TextNode t)
+            {
+                if (t.Text.Length == 0) continue;
+                if (head == null)
+                {
+                    head = t;
+                    nodes[write++] = t;
+                }
+                else
+                {
+                    merged ??= new System.Text.StringBuilder(head.Text);
+                    merged.Append(t.Text);
+                }
+
+                continue;
+            }
+
+            if (merged != null) { head!.Text = merged.ToString(); merged = null; }
+            head = null;
+            nodes[write++] = node;
         }
 
-        // Fusionne les nœuds texte adjacents (balises ignorées, entités, etc.).
-        for (int i = nodes.Count - 1; i > 0; i--)
-        {
-            if (nodes[i] is TextNode current && nodes[i - 1] is TextNode previous)
-            {
-                previous.Text += current.Text;
-                nodes.RemoveAt(i);
-            }
-        }
+        if (merged != null) head!.Text = merged.ToString();
+        if (write < nodes.Count) nodes.RemoveRange(write, nodes.Count - write);
     }
 
     private static bool HasText(List<InlineNode> nodes)

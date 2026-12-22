@@ -83,7 +83,7 @@ internal sealed class HtmlConverter
         if (depth > _options.MaxDepth)
         {
             Limit(nameof(HtmlParseOptions.MaxDepth), "The element nesting exceeds the configured depth.", "Only the text of deeper elements is kept.");
-            AddLeaf(new TextNode(element.TextContent));
+            AddLeaf(new TextNode(ExtractVisibleText(element)));
             return;
         }
 
@@ -140,6 +140,47 @@ internal sealed class HtmlConverter
                 if (block) Flush();
                 break;
         }
+    }
+
+    /// <summary>
+    /// Extraction itérative du texte visible d'un sous-arbre trop profond : ignore les éléments omis
+    /// (script, style, template…) et sépare les blocs par une espace.
+    /// </summary>
+    private static string ExtractVisibleText(IElement root)
+    {
+        var sb = new System.Text.StringBuilder();
+        var stack = new Stack<object>();
+        for (int i = root.ChildNodes.Length - 1; i >= 0; i--) stack.Push(root.ChildNodes[i]);
+
+        while (stack.Count > 0)
+        {
+            var node = stack.Pop();
+            if (node is IText text)
+            {
+                sb.Append(text.Data);
+            }
+            else if (node is IElement el)
+            {
+                string name = el.LocalName;
+                if (OmittedElements.Contains(name)) continue;
+                bool separate = name == "br" || BlockElements.Contains(name);
+                if (separate) sb.Append(' ');
+                if (name == "img")
+                {
+                    string? alt = el.GetAttribute("alt");
+                    if (!string.IsNullOrWhiteSpace(alt)) sb.Append(alt);
+                }
+
+                if (separate) stack.Push(" ");
+                for (int i = el.ChildNodes.Length - 1; i >= 0; i--) stack.Push(el.ChildNodes[i]);
+            }
+            else if (node is string)
+            {
+                sb.Append(' ');
+            }
+        }
+
+        return sb.ToString();
     }
 
     private static bool IsSupported(string name) => name is "p" or "br" or "strong" or "em" or "u";
