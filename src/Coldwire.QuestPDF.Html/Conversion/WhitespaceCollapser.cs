@@ -1,0 +1,165 @@
+using Coldwire.QuestPDF.Html.Model;
+
+namespace Coldwire.QuestPDF.Html.Conversion;
+
+/// <summary>
+/// Collapsing des espaces HTML sur l'arbre d'un paragraphe : espace, tab, CR, LF, FF.
+/// U+00A0 n'est jamais touché. Un nœud blanc entre deux inlines reste une espace.
+/// </summary>
+internal static class WhitespaceCollapser
+{
+    private sealed class State
+    {
+        public bool AtLineStart = true;
+        public bool PrevSpace;
+        public TextNode? LastText;
+    }
+
+    /// <summary>Collapse puis élague ; retourne false si le paragraphe est vide et doit disparaître.</summary>
+    public static bool Normalize(ParagraphNode paragraph)
+    {
+        var state = new State();
+        Collapse(paragraph.Children, state);
+        TrimTrailingSpace(state);
+        Prune(paragraph.Children);
+
+        if (!HasText(paragraph.Children))
+        {
+            bool hadBreak = HasBreak(paragraph.Children);
+            paragraph.Children.Clear();
+            if (!hadBreak) return false;
+
+            // <p><br></p> : une ligne vide, comme un navigateur.
+            paragraph.Children.Add(new BreakNode());
+            return true;
+        }
+
+        while (RemoveTrailingBreak(paragraph.Children))
+        {
+        }
+
+        return true;
+    }
+
+    private static void Collapse(List<InlineNode> nodes, State state)
+    {
+        foreach (var node in nodes)
+        {
+            switch (node)
+            {
+                case TextNode text:
+                    text.Text = CollapseText(text.Text, state, text);
+                    break;
+                case BreakNode:
+                    TrimTrailingSpace(state);
+                    state.AtLineStart = true;
+                    state.PrevSpace = false;
+                    state.LastText = null;
+                    break;
+                case StyleNode style:
+                    Collapse(style.Children, state);
+                    break;
+            }
+        }
+    }
+
+    private static string CollapseText(string input, State state, TextNode owner)
+    {
+        var chars = new char[input.Length];
+        int n = 0;
+        foreach (char c in input)
+        {
+            if (IsHtmlSpace(c))
+            {
+                if (state.AtLineStart || state.PrevSpace) continue;
+                chars[n++] = ' ';
+                state.PrevSpace = true;
+            }
+            else
+            {
+                chars[n++] = c;
+                state.PrevSpace = false;
+                state.AtLineStart = false;
+            }
+        }
+
+        if (n > 0) state.LastText = owner;
+        return new string(chars, 0, n);
+    }
+
+    private static void TrimTrailingSpace(State state)
+    {
+        if (state.PrevSpace && state.LastText != null && state.LastText.Text.EndsWith(" ", StringComparison.Ordinal))
+        {
+            state.LastText.Text = state.LastText.Text.Substring(0, state.LastText.Text.Length - 1);
+        }
+
+        state.PrevSpace = false;
+    }
+
+    private static bool IsHtmlSpace(char c) => c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+
+    private static void Prune(List<InlineNode> nodes)
+    {
+        for (int i = nodes.Count - 1; i >= 0; i--)
+        {
+            switch (nodes[i])
+            {
+                case TextNode t when t.Text.Length == 0:
+                    nodes.RemoveAt(i);
+                    break;
+                case StyleNode s:
+                    Prune(s.Children);
+                    if (s.Children.Count == 0) nodes.RemoveAt(i);
+                    break;
+            }
+        }
+
+        // Fusionne les nœuds texte adjacents (balises ignorées, entités, etc.).
+        for (int i = nodes.Count - 1; i > 0; i--)
+        {
+            if (nodes[i] is TextNode current && nodes[i - 1] is TextNode previous)
+            {
+                previous.Text += current.Text;
+                nodes.RemoveAt(i);
+            }
+        }
+    }
+
+    private static bool HasText(List<InlineNode> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            if (node is TextNode || (node is StyleNode s && HasText(s.Children))) return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasBreak(List<InlineNode> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            if (node is BreakNode || (node is StyleNode s && HasBreak(s.Children))) return true;
+        }
+
+        return false;
+    }
+
+    private static bool RemoveTrailingBreak(List<InlineNode> nodes)
+    {
+        if (nodes.Count == 0) return false;
+        switch (nodes[nodes.Count - 1])
+        {
+            case BreakNode:
+                nodes.RemoveAt(nodes.Count - 1);
+                return true;
+            case StyleNode s:
+                bool removed = RemoveTrailingBreak(s.Children);
+                if (s.Children.Count == 0) nodes.RemoveAt(nodes.Count - 1);
+                return removed;
+            default:
+                return false;
+        }
+    }
+}

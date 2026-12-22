@@ -4,4 +4,10 @@
     <File Path="AGENTS.md" />
     <File Path="README.md" />
   </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Coldwire.QuestPDF.Html/Coldwire.QuestPDF.Html.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Coldwire.QuestPDF.Html.Tests/Coldwire.QuestPDF.Html.Tests.csproj" />
+  </Folder>
 </Solution>

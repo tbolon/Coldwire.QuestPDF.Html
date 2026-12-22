@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net472</TargetFrameworks>
+    <Description>Renders an HTML fragment into QuestPDF documents.</Description>
+    <Authors>Thomas Bolon</Authors>
+    <Copyright>Copyright (c) 2026 Thomas Bolon</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageId>Coldwire.QuestPDF.Html</PackageId>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>questpdf;html;pdf</PackageTags>
+    <Version>0.1.0</Version>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RootNamespace>Coldwire.QuestPDF.Html</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AngleSharp" />
+    <PackageReference Include="QuestPDF" />
+    <PackageReference Include="PolySharp" PrivateAssets="all" />
+    <InternalsVisibleTo Include="Coldwire.QuestPDF.Html.Tests" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

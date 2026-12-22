@@ -29,12 +29,13 @@ Tests run with Microsoft.Testing.Platform.
 
 ## Structure
 
-- `src/Coldwire.QuestPDF.Html/`: library (not created yet).
-- `tests/Coldwire.QuestPDF.Html.Tests/`: tests (not created yet).
+- `src/Coldwire.QuestPDF.Html/`: library.
+- `tests/Coldwire.QuestPDF.Html.Tests/`: tests.
 - `docs/superpowers/specs/`: specifications and their status.
 - `spike/`: throwaway experiments, only on spike branches.
 
 ## Current status
 
-The repository is in the design phase.
-Do not implement a feature until its specification has been approved.
+The specification `docs/superpowers/specs/2026-12-22-conception-initiale.md` is approved.
+Tier A (`p br strong em u`) is implemented; later tiers (A1-A3, B1-B3, C) need their own go-ahead.
+Visual snapshots are PNG files compared byte for byte; regenerate with `UPDATE_SNAPSHOTS=1` and review the images.
