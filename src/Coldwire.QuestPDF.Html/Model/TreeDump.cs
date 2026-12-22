@@ -41,7 +41,60 @@ internal static class TreeDump
             case RuleNode:
                 sb.Append("hr");
                 break;
+            case TableNode table:
+                WriteTable(sb, table);
+                break;
         }
+    }
+
+    private static void WriteTable(StringBuilder sb, TableNode table)
+    {
+        sb.Append("table[cols=").Append(table.Columns).Append(" rows=").Append(table.Rows);
+        if (table.Border != null) sb.Append(" border=").Append(new Length(table.Border.Value, LengthUnit.Point));
+        if (table.CellPadding != null) sb.Append(" cp=").Append(new Length(table.CellPadding.Value, LengthUnit.Point));
+        if (table.Background != null) sb.Append(" bg=").Append(table.Background);
+        if (table.Width != null) sb.Append(" w=").Append(table.Width.Value);
+        if (table.Align != null) sb.Append(" align=").Append(table.Align.Value.ToString().ToLowerInvariant());
+        if (table.ColumnWidths.Any(w => w != null))
+        {
+            sb.Append(" cw=").Append(string.Join("/", table.ColumnWidths.Select(w => w == null ? "-" : w.Value.ToString())));
+        }
+
+        sb.Append("](");
+        bool first = true;
+        if (table.Caption.Count > 0)
+        {
+            sb.Append("caption(");
+            WriteBlocks(sb, table.Caption);
+            sb.Append(')');
+            first = false;
+        }
+
+        foreach (var cell in table.Cells)
+        {
+            if (!first) sb.Append(' ');
+            first = false;
+            sb.Append("cell[r").Append(cell.Row).Append('c').Append(cell.Column);
+            if (cell.ColSpan != 1) sb.Append(" cs=").Append(cell.ColSpan);
+            if (cell.RowSpan != 1) sb.Append(" rs=").Append(cell.RowSpan);
+            if (cell.Header) sb.Append(" th");
+            if (cell.VAlign != null) sb.Append(" va=").Append(cell.VAlign.Value.ToString().ToLowerInvariant());
+            if (cell.Background != null) sb.Append(" bg=").Append(cell.Background);
+            if (cell.Width != null) sb.Append(" w=").Append(cell.Width.Value);
+            if (!cell.Padding.IsEmpty) sb.Append(" pad=").Append(InsetTokens(cell.Padding));
+            sb.Append("](");
+            WriteBlocks(sb, cell.Blocks);
+            sb.Append(')');
+        }
+
+        sb.Append(')');
+    }
+
+    private static string InsetTokens(CellInsets p)
+    {
+        string Pt(float? v) => v == null ? "-" : new Length(v.Value, LengthUnit.Point).ToString();
+        if (p.Top != null && p.Top == p.Right && p.Top == p.Bottom && p.Top == p.Left) return Pt(p.Top);
+        return Pt(p.Top) + "/" + Pt(p.Right) + "/" + Pt(p.Bottom) + "/" + Pt(p.Left);
     }
 
     private static string BoxTokens(BoxFormat f)

@@ -283,3 +283,87 @@ internal sealed class BoxNode : BlockNode
 internal sealed class RuleNode : BlockNode
 {
 }
+
+internal enum CellVAlign
+{
+    Top,
+    Middle,
+    Bottom,
+}
+
+/// <summary>Remplissage d'une cellule en points ; un côté null prend le remplissage du tableau.</summary>
+internal sealed class CellInsets
+{
+    public float? Top { get; set; }
+
+    public float? Right { get; set; }
+
+    public float? Bottom { get; set; }
+
+    public float? Left { get; set; }
+
+    public bool IsEmpty => Top == null && Right == null && Bottom == null && Left == null;
+}
+
+/// <summary>Cellule <c>td</c>/<c>th</c> placée dans la grille (indices à partir de 0).</summary>
+internal sealed class TableCellNode
+{
+    public int Row { get; set; }
+
+    public int Column { get; set; }
+
+    public int ColSpan { get; set; } = 1;
+
+    public int RowSpan { get; set; } = 1;
+
+    public bool Header { get; set; }
+
+    /// <summary>null : alignement par défaut des cellules (au milieu).</summary>
+    public CellVAlign? VAlign { get; set; }
+
+    public string? Background { get; set; }
+
+    /// <summary>Largeur demandée (attribut ou style) ; sert à dimensionner la colonne.</summary>
+    public Length? Width { get; set; }
+
+    public CellInsets Padding { get; } = new();
+
+    public List<BlockNode> Blocks { get; } = new();
+}
+
+/// <summary>Table : grille de cellules déjà placées, sans chevauchement.</summary>
+internal sealed class TableNode : BlockNode
+{
+    /// <summary>Nombre maximal de colonnes ; un colspan ou des cellules au-delà sont ramenés ou repliés.</summary>
+    public const int MaxColumns = 64;
+
+    /// <summary>Nombre maximal de lignes (<c>tr</c>) ; les cellules suivantes sont repliées dans la dernière.</summary>
+    public const int MaxRows = 2000;
+
+    /// <summary>Plus grand <c>rowspan</c> accepté avant plafonnement.</summary>
+    public const int MaxRowSpan = 1000;
+
+    public int Columns { get; set; }
+
+    public int Rows { get; set; }
+
+    /// <summary>Épaisseur de la bordure extérieure en points ; null ou 0 : pas de bordure.</summary>
+    public float? Border { get; set; }
+
+    public float? CellPadding { get; set; }
+
+    public string? Background { get; set; }
+
+    public Length? Width { get; set; }
+
+    /// <summary>Position du tableau quand il est plus étroit que l'espace disponible.</summary>
+    public TextAlign? Align { get; set; }
+
+    /// <summary>Une entrée par colonne (null : largeur libre).</summary>
+    public List<Length?> ColumnWidths { get; } = new();
+
+    /// <summary>Légende et contenus placés dans la table hors cellule : rendus au-dessus.</summary>
+    public List<BlockNode> Caption { get; } = new();
+
+    public List<TableCellNode> Cells { get; } = new();
+}

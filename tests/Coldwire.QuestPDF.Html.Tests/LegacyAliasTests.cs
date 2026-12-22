@@ -162,15 +162,6 @@ public class LegacyAliasTests
     public void Horizontal_rule(string html, string expected) => Assert.Equal(expected, Legacy.Tree(html));
 
     [Fact]
-    public void Tables_are_not_part_of_this_tier_and_keep_their_text()
-    {
-        var model = Legacy.Parse("<table><tr><td>a</td><td>b</td></tr></table>");
-        Assert.Contains(model.Diagnostics, d => d.Code == HtmlDiagnosticCode.UnsupportedElement && d.Construction == "table");
-        Assert.Contains("a", model.ToTreeString());
-        Assert.Contains("b", model.ToTreeString());
-    }
-
-    [Fact]
     public void Unclosed_legacy_tags_stay_scoped_to_one_call()
     {
         Assert.Equal("p(strong(\"x\")) p(strong(\"y\"))", Legacy.Tree("<p><b>x<p>y"));

@@ -8,7 +8,7 @@ namespace Coldwire.QuestPDF.Html.Conversion;
 /// Frontière avec la bibliothèque HTML : convertit le DOM AngleSharp en modèle interne.
 /// Aucun type AngleSharp ne sort de cette classe.
 /// </summary>
-internal sealed class HtmlConverter
+internal sealed partial class HtmlConverter
 {
     private static readonly HashSet<string> OmittedElements = new(StringComparer.Ordinal)
     {
@@ -95,22 +95,10 @@ internal sealed class HtmlConverter
 
         if (node is not IElement element) return; // commentaires et autres : sans texte visible
 
-        if (depth > _options.MaxDepth)
-        {
-            Limit(nameof(HtmlParseOptions.MaxDepth), "The element nesting exceeds the configured depth.", "Only the text of deeper elements is kept.");
-            AddLeaf(new TextNode(ExtractVisibleText(element)));
-            return;
-        }
+        if (TooDeep(element, depth)) return;
 
         string name = element.LocalName;
-        if (element.Attributes.Length > 0
-            && (IsSupported(name) || (_legacy && LegacyNormalizer.Handles(name)))
-            && (_legacy ? HasUnsupportedLegacyAttribute(element, name) : HasUnsupportedAttribute(element, name)))
-        {
-            _diagnostics.Add(
-                HtmlDiagnosticSeverity.Info, HtmlDiagnosticCode.UnsupportedAttribute, name,
-                $"Some attributes on '{name}' are not supported by the {ProfileName} profile.", "Attributes are ignored.");
-        }
+        ReportUnreadAttributes(element, name);
 
         if (_legacy && WalkLegacy(element, name, depth)) return;
 
@@ -175,6 +163,28 @@ internal sealed class HtmlConverter
                 WalkChildren(element, depth);
                 if (block) Flush();
                 break;
+        }
+    }
+
+    /// <summary>Au-delà de <c>MaxDepth</c> : diagnostic, et seul le texte visible du sous-arbre est conservé.</summary>
+    private bool TooDeep(IElement element, int depth)
+    {
+        if (depth <= _options.MaxDepth) return false;
+
+        Limit(nameof(HtmlParseOptions.MaxDepth), "The element nesting exceeds the configured depth.", "Only the text of deeper elements is kept.");
+        AddLeaf(new TextNode(ExtractVisibleText(element)));
+        return true;
+    }
+
+    private void ReportUnreadAttributes(IElement element, string name)
+    {
+        if (element.Attributes.Length > 0
+            && (IsSupported(name) || (_legacy && LegacyNormalizer.Handles(name)))
+            && (_legacy ? HasUnsupportedLegacyAttribute(element, name) : HasUnsupportedAttribute(element, name)))
+        {
+            _diagnostics.Add(
+                HtmlDiagnosticSeverity.Info, HtmlDiagnosticCode.UnsupportedAttribute, name,
+                $"Some attributes on '{name}' are not supported by the {ProfileName} profile.", "Attributes are ignored.");
         }
     }
 
@@ -260,6 +270,13 @@ internal sealed class HtmlConverter
     private bool WalkLegacy(IElement element, string name, int depth)
     {
         if (!LegacyNormalizer.Handles(name)) return false;
+        if (LegacyNormalizer.IsTableElement(name))
+        {
+            if (name == "table") WalkTable(element, depth);
+            else FlattenTable(element, depth); // pièce de table hors table : le parseur HTML5 n'en laisse pas, par précaution
+            return true;
+        }
+
         if (name == "li" && _listBuilder == null) return false;
 
         var spec = _normalizer.Describe(name, element.GetAttribute);

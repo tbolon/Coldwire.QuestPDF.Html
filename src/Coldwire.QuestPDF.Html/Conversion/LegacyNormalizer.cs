@@ -66,8 +66,12 @@ internal sealed class LegacyNormalizer
         "p" or "strong" or "em" or "u" or "b" or "i" or "s" or "strike" or "del" or "sub" or "sup" or "span" or "font"
             or "a" or "div" or "center" or "blockquote" or "pre" or "hr" or "ul" or "ol" or "li"
             or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" => true,
-        _ => false,
+        _ => IsTableElement(name),
     };
+
+    /// <summary>Éléments de table (palier B2) : <c>table caption colgroup col thead tbody tfoot tr td th</c>.</summary>
+    public static bool IsTableElement(string name) =>
+        name is "table" or "caption" or "colgroup" or "col" or "thead" or "tbody" or "tfoot" or "tr" or "td" or "th";
 
     /// <summary>Attributs pris en compte par le profil LegacyIE ; les autres sont signalés au niveau Info.</summary>
     public static bool IsAllowedAttribute(string element, string attribute)
@@ -79,6 +83,11 @@ internal sealed class LegacyNormalizer
             "ol" => attribute == "start",
             "font" => attribute is "face" or "color" or "size",
             "p" or "div" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" => attribute == "align",
+            "table" => attribute is "border" or "cellpadding" or "bgcolor" or "width" or "align",
+            "tr" => attribute is "bgcolor" or "align" or "valign",
+            "td" or "th" => attribute is "colspan" or "rowspan" or "bgcolor" or "align" or "valign" or "width",
+            "col" => attribute is "span" or "width",
+            "colgroup" => attribute is "span" or "width",
             _ => false,
         };
     }
@@ -173,7 +182,7 @@ internal sealed class LegacyNormalizer
         return spec;
     }
 
-    private TextAlign? AlignAttribute(string element, Func<string, string?> attribute)
+    internal TextAlign? AlignAttribute(string element, Func<string, string?> attribute)
     {
         string? value = attribute("align");
         if (value == null) return null;
