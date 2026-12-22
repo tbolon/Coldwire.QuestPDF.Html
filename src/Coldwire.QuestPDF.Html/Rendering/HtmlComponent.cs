@@ -58,23 +58,46 @@ internal sealed class HtmlComponent : IComponent
         });
     }
 
+    private static string Marker(ListNode list, int index) =>
+        list.Ordered
+            ? (list.Start + index).ToString(System.Globalization.CultureInfo.InvariantCulture) + "."
+            : "\u2022";
+
+    /// <summary>Largeur de la colonne de puces, commune à tous les items : alignement stable même si les numéros changent de longueur.</summary>
+    internal static float MarkerColumnWidth(ListNode list)
+    {
+        if (!list.Ordered) return 14f;
+
+        int length = 0;
+        if (list.Items.Count > 0)
+        {
+            length = Math.Max(Marker(list, 0).Length, Marker(list, list.Items.Count - 1).Length);
+        }
+
+        return 8f * (length + 1);
+    }
+
     private void RenderList(IContainer container, ListNode list)
     {
         container.Column(column =>
         {
             column.Spacing(_options.ListItemSpacing);
-            int number = list.Start;
-            foreach (var item in list.Items)
+            if (list.Flat)
             {
-                string marker = list.Ordered ? number.ToString(System.Globalization.CultureInfo.InvariantCulture) + "." : "\u2022";
-                number++;
+                // Retrait plafonné : au-delà, le texte est conservé sans puce ni indentation supplémentaire.
+                foreach (var item in list.Items) RenderBlocks(column.Item(), item.Blocks, _options.ParagraphSpacing);
+                return;
+            }
 
-                // Largeur de puce minimale selon le nombre de chiffres, pour aligner les numéros à droite.
-                float width = list.Ordered ? 8f * (marker.Length + 1) : 14f;
+            float width = MarkerColumnWidth(list);
+            for (int i = 0; i < list.Items.Count; i++)
+            {
+                string marker = Marker(list, i);
+                var blocks = list.Items[i].Blocks;
                 column.Item().Row(row =>
                 {
                     row.AutoItem().MinWidth(width).PaddingRight(4).AlignRight().Text(marker);
-                    RenderBlocks(row.RelativeItem(), item.Blocks, _options.ParagraphSpacing);
+                    RenderBlocks(row.RelativeItem(), blocks, _options.ParagraphSpacing);
                 });
             }
         });

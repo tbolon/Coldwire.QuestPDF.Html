@@ -30,6 +30,7 @@ internal sealed class HtmlConverter
     private readonly List<WrapperNode> _open = new();
     private List<BlockNode> _target;
     private ListBuilder? _listBuilder;
+    private int _listLevel;
     private ParagraphNode? _current;
     private int _nodeCount;
     private bool _stopped;
@@ -241,18 +242,20 @@ internal sealed class HtmlConverter
     private sealed class ListBuilder
     {
         private readonly bool _ordered;
+        private readonly int _level;
         private readonly List<BlockNode> _container;
         private ListNode? _current;
 
-        public ListBuilder(bool ordered, int start, List<BlockNode> container)
+        public ListBuilder(bool ordered, long start, int level, List<BlockNode> container)
         {
             _ordered = ordered;
             Next = start;
+            _level = level;
             _container = container;
         }
 
-        /// <summary>Numéro du prochain item.</summary>
-        public int Next { get; private set; }
+        /// <summary>Numéro du prochain item (long : aucun dépassement possible).</summary>
+        public long Next { get; private set; }
 
         /// <summary>Dernier item de la liste en cours, cible des listes imbriquées sans <c>li</c>.</summary>
         public ListItemNode? Last { get; private set; }
@@ -261,7 +264,7 @@ internal sealed class HtmlConverter
         {
             if (_current == null)
             {
-                _current = new ListNode(_ordered, Next);
+                _current = new ListNode(_ordered, Next, _level);
                 _container.Add(_current);
             }
 
@@ -278,50 +281,89 @@ internal sealed class HtmlConverter
         }
     }
 
+    private static bool IsHtmlBlank(string text)
+    {
+        foreach (char c in text)
+        {
+            if (c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\f') return false;
+        }
+
+        return true;
+    }
+
     private void WalkList(IElement element, bool ordered, int depth)
     {
         Flush();
-        int start = 1;
-        if (ordered
-            && int.TryParse(element.GetAttribute("start"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int parsed)
-            && parsed >= 0 && parsed <= 1_000_000)
+        long start = 1;
+        string? startAttribute = element.GetAttribute("start");
+        if (ordered && startAttribute != null)
         {
-            start = parsed;
+            if (int.TryParse(startAttribute, System.Globalization.NumberStyles.AllowLeadingWhite | System.Globalization.NumberStyles.AllowTrailingWhite | System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int parsed))
+            {
+                start = parsed;
+            }
+            else
+            {
+                _diagnostics.Add(
+                    HtmlDiagnosticSeverity.Warning, HtmlDiagnosticCode.UnsupportedAttribute, "ol[start]",
+                    "The 'start' value is not a supported integer.", "The numbering starts at 1.");
+            }
         }
 
-        var builder = new ListBuilder(ordered, start, _target);
-        var saved = _listBuilder;
+        int level = _listLevel + 1;
+        if (level == ListNode.MaxIndentedLevel + 1)
+        {
+            _diagnostics.Add(
+                HtmlDiagnosticSeverity.Warning, HtmlDiagnosticCode.TextDegradation, "list-indent",
+                $"Lists nested deeper than {ListNode.MaxIndentedLevel} levels are not indented further.",
+                "Deeper items are rendered without marker or extra indentation; their text is kept.");
+        }
+
+        var builder = new ListBuilder(ordered, start, level, _target);
+        var savedBuilder = _listBuilder;
+        _listLevel = level;
         foreach (var child in element.ChildNodes)
         {
             if (_stopped) break;
+            if (child is not IElement && child is not IText) continue; // commentaires : sans effet sur la liste
 
             if (child is IElement { LocalName: "li" })
             {
+                if (_current != null)
+                {
+                    // Contenu étranger en attente : il précède cet item et coupe la liste.
+                    Flush();
+                    builder.Split();
+                }
+
                 _listBuilder = builder;
                 Walk(child, depth + 1);
                 _listBuilder = null;
+                Flush(); // texte d'un li au-delà de MaxDepth : jamais fusionné avec l'item suivant
             }
-            else if (child is IElement { LocalName: "ul" or "ol" } && builder.Last != null)
+            else if (child is IElement { LocalName: "ul" or "ol" } && builder.Last != null && _current == null)
             {
                 // Liste directement dans une liste (HTML hérité) : rendue indentée, sous l'item précédent.
                 var outer = _target;
                 _target = builder.Last.Blocks;
                 Walk(child, depth + 1);
+                Flush();
                 _target = outer;
             }
             else
             {
-                if (child is IText text && string.IsNullOrWhiteSpace(text.Data.Replace('\u00A0', 'x'))) continue;
+                // Les blancs HTML isolés entre deux items sont sans effet ; tout autre texte est conservé.
+                if (child is IText text && _current == null && IsHtmlBlank(text.Data)) continue;
 
-                // Contenu étranger : conservé, hors de la liste.
-                Flush();
+                // Contenu étranger : conservé hors de la liste, les inlines contigus dans un seul paragraphe.
                 builder.Split();
                 Walk(child, depth + 1);
-                Flush();
             }
         }
 
-        _listBuilder = saved;
+        Flush();
+        _listLevel = level - 1;
+        _listBuilder = savedBuilder;
     }
 
     private void WalkItem(IElement element, int depth)
@@ -350,7 +392,7 @@ internal sealed class HtmlConverter
 
         foreach (char c in url)
         {
-            if (c <= ' ' || c == '\u007F' || c == '\\' || (c >= '\u0080' && c <= '\u009F') || c == '\u2028' || c == '\u2029')
+            if (char.IsWhiteSpace(c) || char.IsControl(c) || c == '\\' || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format)
             {
                 return Reject("(invalid)", "The href contains whitespace, control characters or backslashes.");
             }

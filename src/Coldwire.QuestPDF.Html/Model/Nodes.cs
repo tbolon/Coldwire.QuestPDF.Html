@@ -62,16 +62,25 @@ internal sealed class ParagraphNode : BlockNode
 
 internal sealed class ListNode : BlockNode
 {
-    public ListNode(bool ordered, int start)
+    /// <summary>Niveaux d'imbrication de liste rendus avec retrait ; au-delà, les items sont aplatis.</summary>
+    public const int MaxIndentedLevel = 8;
+
+    public ListNode(bool ordered, long start, int level)
     {
         Ordered = ordered;
         Start = start;
+        Level = level;
     }
 
     public bool Ordered { get; }
 
     /// <summary>Numéro du premier item (listes ordonnées).</summary>
-    public int Start { get; }
+    public long Start { get; }
+
+    /// <summary>Niveau d'imbrication, à partir de 1.</summary>
+    public int Level { get; }
+
+    public bool Flat => Level > MaxIndentedLevel;
 
     public List<ListItemNode> Items { get; } = new();
 }

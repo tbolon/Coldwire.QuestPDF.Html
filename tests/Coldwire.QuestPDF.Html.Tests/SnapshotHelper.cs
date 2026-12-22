@@ -16,6 +16,11 @@ internal static class SnapshotHelper
         global::QuestPDF.Settings.License = LicenseType.Community;
     }
 
+    public static byte[] Pdf(string html)
+    {
+        return Document.Create(c => c.Page(p => p.Content().Html(html))).GeneratePdf();
+    }
+
     /// <summary>Force l'initialisation statique (licence de test).</summary>
     public static void EnsureLicense()
     {

@@ -40,6 +40,9 @@ public enum HtmlDiagnosticCode
 
     /// <summary>Déclaration de style ignorée (propriété ou valeur non prise en charge) ; le texte est conservé.</summary>
     UnsupportedStyle,
+
+    /// <summary>Mise en forme simplifiée sans perte de texte (par exemple retrait de liste plafonné).</summary>
+    TextDegradation,
 }
 
 /// <summary>

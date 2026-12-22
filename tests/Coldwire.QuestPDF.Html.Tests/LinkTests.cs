@@ -48,6 +48,22 @@ public class LinkTests
         Assert.Equal(construction, d.Construction);
     }
 
+
+    [Theory]
+    [InlineData("https://example.org/a\u00A0b")]
+    [InlineData("https://example.org/a\u2003b")]
+    [InlineData("https://example.org/a\u202Fb")]
+    [InlineData("https://example.org/a\u200Bb")]
+    [InlineData("https://example.org/a\u0085b")]
+    [InlineData("mailto:a\u00A0b@example.org")]
+    public void Unicode_whitespace_and_controls_in_href_are_rejected(string href)
+    {
+        var model = HtmlDocumentModel.Parse($"<p><a href=\"{href}\">t</a></p>");
+        Assert.Equal("p(\"t\")", model.ToTreeString());
+        var d = Assert.Single(model.Diagnostics);
+        Assert.Equal(HtmlDiagnosticCode.LinkRejected, d.Code);
+    }
+
     [Fact]
     public void Anchor_without_href_keeps_text_and_is_reported()
     {
@@ -98,11 +114,6 @@ public class LinkTests
         Assert.Equal(HtmlDiagnosticCode.UnsupportedAttribute, d.Code);
     }
 
-    private static byte[] Pdf(string html)
-    {
-        SnapshotHelper.EnsureLicense();
-        return Document.Create(c => c.Page(p => p.Content().Html(html))).GeneratePdf();
-    }
 
     private static bool Contains(byte[] data, string text) =>
         System.Text.Encoding.ASCII.GetString(data).Contains(text);
@@ -110,14 +121,14 @@ public class LinkTests
     [Fact]
     public void Dangerous_href_never_reaches_the_pdf()
     {
-        var pdf = Pdf("<p><a href=\"javascript:alert(1)\">piège</a></p>");
+        var pdf = SnapshotHelper.Pdf("<p><a href=\"javascript:alert(1)\">piège</a></p>");
         Assert.False(Contains(pdf, "javascript"));
     }
 
     [Fact]
     public void Allowed_href_reaches_the_pdf_as_an_annotation()
     {
-        var pdf = Pdf("<p><a href=\"https://example.org/doc\">lien</a></p>");
+        var pdf = SnapshotHelper.Pdf("<p><a href=\"https://example.org/doc\">lien</a></p>");
         Assert.True(Contains(pdf, "https://example.org/doc"));
     }
 }
