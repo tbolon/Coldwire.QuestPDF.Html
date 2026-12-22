@@ -1,0 +1,15 @@
+artifacts/
+bin/
+obj/
+TestResults/
+.vs/
+.vscode/
+.idea/
+*.binlog
+*.csproj.user
+*.suo
+*.user
+*.received.*
+.worktrees/
+*.nupkg
+*.snupkg
